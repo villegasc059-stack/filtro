@@ -1,0 +1,1093 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Filtro de equipos</title>
+<meta name="claude:search" content="Herramienta móvil para un punto de venta de celulares financiados, con pestañas Cotizar, Precios, Mensaje, Fichas, Comparar y Tiendas. En Comparar pone dos celulares lado a lado y dice cuál conviene por precio y cuál por características. En Mensaje arma, desde capturas o valores escritos, un texto con la entrada mínima y las cuotas para enviar al cliente. En Cotizar el vendedor marca el uso, presupuesto, cuota y plazo, y ve equipos recomendados con entrada y cuotas aproximadas y textos para WhatsApp y redes. En Precios busca en la lista de cada tienda por modelo, RAM y memoria. Diseño compacto blanco y negro con barra bermellón.">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Sofia+Sans+Condensed:wght@800&family=Instrument+Sans:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fbfdfb,#0f1712);--ink:light-dark(#1d2b23,#e6f2ea);--mut:light-dark(#66756c,#93a89a);--line:light-dark(#dfeae3,#23362a);--acc:light-dark(#3d9a6c,#7fd1a5);--soft:light-dark(#d9f2e3,#1b3326);--card:light-dark(#f1f8f3,#16241b);--warn:light-dark(#c9564a,#f0a399)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Instrument Sans",system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:"Sofia Sans Condensed",Impact,sans-serif;font-weight:800;line-height:1.05;margin:0}
+main{max-width:720px;margin:0 auto;padding:0 12px 32px}
+button,input,select{font:inherit;font-size:16px;color:inherit}
+input,select{width:100%;min-height:42px;padding:6px 10px;border:1.5px solid var(--line);border-radius:8px;background:var(--bg)}
+input:focus,select:focus,button:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+button{min-height:40px;padding:6px 12px;border-radius:8px;border:1.5px solid var(--ink);background:none;cursor:pointer;font-weight:600}
+.pri{background:var(--acc);border-color:var(--acc);color:var(--bg)}
+.mut{color:var(--mut);font-size:14px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{position:sticky;top:0;z-index:5;background:var(--soft);color:var(--ink);padding:8px 12px;border-bottom:1px solid var(--line)}
+header div{max-width:720px;margin:0 auto;display:flex;align-items:center;gap:10px}
+header h1{font-size:22px;flex:none}
+.tabs{display:flex;gap:2px;flex:1;justify-content:flex-end;overflow-x:auto;scrollbar-width:none}
+.tabs button{flex:none;min-height:38px;padding:4px 8px;border:0;border-radius:999px;color:var(--ink);font-size:15px}
+@media(max-width:420px){header h1{display:none}.tabs{justify-content:space-between}}
+.tabs button[aria-selected=true]{background:var(--acc);color:var(--bg)}
+</style>
+<header><div><h1>Filtro</h1><select id="punto" aria-label="Punto de venta" style="width:auto;min-height:36px;padding:4px 8px;margin:6px 0 0;font-size:14px"><option value="rotonda">La Rotonda</option><option value="sanmarino">San Marino</option></select><nav class="tabs" role="tablist">
+  <button role="tab" data-tab="cotizar" aria-selected="true">Cotizar</button><button role="tab" data-tab="precios" aria-selected="false">Precios</button><button role="tab" data-tab="mensaje" aria-selected="false">Mensaje</button><button role="tab" data-tab="fichas" aria-selected="false">Fichas</button><button role="tab" data-tab="comparar" aria-selected="false">Comparar</button><button role="tab" data-tab="ajustes" aria-selected="false" hidden>Tiendas</button>
+</nav></div></header>
+
+<main>
+<style>
+.bar{display:flex;gap:8px;flex-wrap:wrap;align-items:end;margin:18px 0 6px}
+.bar label{flex:1 1 180px}
+lab,label{display:block;font-size:14px;font-weight:600}
+.row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:10px}
+.row label{font-size:13px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.chips button{border-color:var(--line);font-weight:400}
+.chips button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+fieldset{border:0;padding:0;margin:10px 0 0}
+legend{font-size:14px;font-weight:600;padding:0}
+#msg{margin:8px 0 0}
+</style>
+<div id="tab-cotizar">
+<p id="msg" class="mut" style="margin:8px 0 0;font-size:12px">Cargando precios…</p>
+<label style="margin-top:10px">Buscar celular<input id="eq" autocomplete="off" placeholder="Ej. Spark Go 3 o Note 60 Pro"></label>
+<div id="elegido" aria-live="polite"></div>
+
+<section aria-label="Preguntas al cliente">
+  <fieldset><legend>Uso (puedes marcar varias)</legend><div class="chips" data-k="uso">
+    <button data-v="economico">Económicos</button><button data-v="basico">Redes y llamadas</button><button data-v="estudios">Estudios</button><button data-v="fotos">Fotos y videos</button><button data-v="juegos">Juegos</button></div>
+    <p id="req" class="mut" style="margin:6px 0 0"></p></fieldset>
+  <div class="row">
+    <label>Precio o presupuesto ($)<input id="precio" type="number" inputmode="decimal" min="0" step="1" placeholder="Hasta 350"></label>
+    <label>Cuota semanal ($)<input id="cuota" type="number" inputmode="decimal" min="0" step="0.5"></label>
+    <label>Marca<select id="marca"><option value="">Cualquier marca</option></select></label>
+    <label>Entrada ($)<input id="entrada" type="number" inputmode="decimal" min="0" step="1"></label>
+  </div>
+  <p class="mut" style="margin:6px 0 0;font-size:12px">Sin precio busca hasta $350. Cuota y entrada son opcionales.</p>
+  <fieldset><legend>Plazo</legend><div class="chips" data-k="plazo">
+    <button data-v="3">3 meses</button><button data-v="6">6 meses</button><button data-v="9">9 meses</button></div></fieldset>
+</section>
+
+<style>
+#cot{margin:16px 0 0;padding:12px;border:2px solid var(--ink);border-radius:10px}
+#cot h2{font-size:22px}
+#cot table{width:100%;border-collapse:collapse;margin-top:10px;font-size:15px}
+#cot td,#cot th{padding:6px 4px;text-align:end;border-top:1px solid var(--line)}
+#cot td:first-child,#cot th:first-child{text-align:start}
+#cot th{font-size:13px;color:var(--mut);font-weight:600;border:0}
+</style>
+<section id="cot" hidden aria-live="polite">
+  <h2 id="cotT"></h2>
+  <p id="cotE" class="mut" style="margin:6px 0 0"></p>
+  <p id="aviso" hidden style="margin:8px 0 0;font-size:14px;color:var(--warn);font-weight:600">Recuerda: si el cupo del cliente es bajo, en equipos de más de $350 la entrada puede subir bastante (la diferencia con el cupo se paga de entrada).</p>
+  <table><thead><tr><th>Plazo</th><th>Cuota semanal</th><th>Total</th></tr></thead><tbody id="cotB"></tbody></table>
+</section>
+
+<style>
+.riesgo{color:var(--warn);font-weight:600;font-size:13px;margin-top:4px}
+#lista{list-style:none;padding:0;margin:14px 0 0;display:grid;gap:10px}
+#lista li{border:1.5px solid var(--line);border-radius:10px;padding:12px 14px}
+#lista li.top{border-color:var(--acc)}
+.cab{display:flex;justify-content:space-between;gap:10px;align-items:baseline;flex-wrap:wrap}
+.cab b{font-size:18px}
+.res{font-size:15px;margin:4px 0 10px}
+.res b{color:var(--acc)}
+.eq{padding:10px 0;border-top:1px solid var(--line);font-size:14px}
+.eq .l1{display:flex;justify-content:space-between;gap:10px;align-items:baseline}
+.eq .l1 b{font-size:16px}
+.v{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:6px}
+.v div{font-weight:600;font-size:15px}
+.v span,.v small{display:block;font-size:12px;color:var(--mut);font-weight:400}
+.ent{margin-top:8px;font-size:14px}
+.ent b{font-size:15px}
+.v .on{color:var(--acc)}
+.cp{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.cp button{min-height:36px;padding:4px 10px;font-size:14px;border-color:var(--line);font-weight:600}
+.tag{display:inline-block;font-size:12px;font-weight:600;color:var(--ink);background:var(--soft);border-radius:4px;padding:0 6px;margin-inline-start:6px}
+#lista details{margin:0;border:0;padding:0}
+#lista summary{font-size:14px;min-height:40px;color:var(--mut)}
+#reco{margin:14px 0 0;font-weight:600}
+[hidden]{display:none!important}
+#elegido>div{background:var(--card);border-radius:10px;padding:12px 14px;border-left:5px solid var(--acc);margin-top:10px}
+#elegido span{display:block;font-size:13px;color:var(--mut);font-weight:600}
+#elegido .eq:first-of-type{border-top:0}
+#dest{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:10px;margin-top:12px}
+#dest>div{background:var(--card);border-radius:10px;padding:12px 14px;border-left:5px solid var(--acc)}
+#dest span{display:block;font-size:13px;color:var(--mut);font-weight:600}
+#dest b{display:block;font-size:17px}
+</style>
+<section aria-live="polite">
+  <h2 id="sug" hidden style="font-size:22px;margin-top:16px">Puedes sugerir estos equipos</h2>
+  <div id="dest"></div>
+  <p style="margin:12px 0 0;font-size:14px;font-weight:600">No olvides pedir el número del cliente para darle seguimiento.</p>
+  <p id="copiado" class="mut" role="status" style="margin:6px 0 0"></p>
+  <p id="reco"></p>
+  <ul id="lista"></ul>
+  <p class="mut">Entrada, cuotas y total son estimados a partir de cotizaciones reales; el valor final lo da el sistema según la evaluación del cliente.</p>
+</section>
+
+<style>
+details{margin-top:16px;border-top:1.5px solid var(--line);padding-top:8px}
+summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center}
+.f4{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:10px 0}
+#dlg{position:fixed;inset:0;background:#0008;display:grid;place-items:center;padding:16px}
+#dlg[hidden]{display:none}
+#dlg div{background:var(--bg);border-radius:12px;padding:18px;max-width:420px;width:100%}
+#dlg p{margin:0 0 12px}
+.acts{display:flex;gap:8px;justify-content:flex-end;margin-top:12px;flex-wrap:wrap}
+#lp .f{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:8px 0}
+#lp .f input,#lp .f select{min-height:40px;padding:6px 8px;font-size:16px}
+#lpT{max-height:calc(100dvh - 210px);overflow-y:auto;border-top:1px solid var(--line)}
+#lpT table{width:100%;border-collapse:collapse;font-size:14px}
+#lpT td{padding:7px 4px;border-bottom:1px solid var(--line)}
+#lpT td:last-child{text-align:end;font-weight:600;white-space:nowrap}
+#lpT .g{color:var(--mut);white-space:nowrap}
+.ficha{border:1.5px solid var(--line);border-radius:10px;padding:10px 12px}
+.ficha b{font-size:17px}
+.ficha .fh{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.ficha .fh button{min-height:34px;padding:2px 10px;font-size:14px;border-color:var(--line)}
+.ficha dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:3px 10px;margin:6px 0 0;font-size:14px}
+.ficha dt{color:var(--mut)}
+.ficha dd{margin:0}
+#cVer div{background:var(--card);border-left:5px solid var(--acc);border-radius:10px;padding:10px 12px;margin-bottom:8px;font-size:15px}
+#cVer span{display:block;font-size:13px;color:var(--mut);font-weight:600}
+#cTabla table{width:100%;border-collapse:collapse;font-size:14px;table-layout:fixed}
+#cTabla td,#cTabla th{padding:6px 4px;border-top:1px solid var(--line);vertical-align:top;overflow-wrap:anywhere}
+#cTabla th{text-align:start;color:var(--mut);font-weight:600;width:26%}
+#cTabla thead th{border:0;color:var(--ink);width:auto}
+#cTabla .w{color:var(--acc);font-weight:600}
+</style>
+</div>
+
+<div id="tab-precios" hidden>
+  <h2 style="font-size:22px;margin-top:12px">Lista de precios</h2>
+  <div class="f">
+    <select id="lpTienda" aria-label="Tienda"></select>
+    <input id="lpBuscar" type="search" placeholder="Buscar modelo" aria-label="Buscar modelo">
+    <select id="lpRam" aria-label="RAM"><option value="">Cualquier RAM</option><option>4</option><option>6</option><option>8</option><option>12</option></select>
+    <select id="lpAlm" aria-label="Almacenamiento"><option value="">Cualquier memoria</option><option>64</option><option>128</option><option>256</option><option>512</option></select>
+  </div>
+  <p id="lpN" class="mut" style="margin:0 0 6px"></p>
+  <div id="lpT"></div>
+</div>
+
+<div id="tab-mensaje" hidden>
+  <h2 style="font-size:22px;margin-top:12px">Mensaje de cotización</h2>
+  <p class="mut" style="margin:4px 0 8px">Sube las capturas de PayJoy (precio y términos de pago) o escribe los valores. El mensaje no lleva saludo ni total.</p>
+  <button id="msgFoto" style="width:100%">Leer capturas</button>
+  <p id="msgOcr" class="mut" style="margin:4px 0 0">Funciona mejor con capturas de pantalla. Revisa los números antes de copiar.</p>
+  <input id="msgFile" type="file" accept="image/*" multiple hidden>
+  <div class="row">
+    <label>Modelo<input id="mModelo" placeholder="Ej. Edge 70 Fusion"></label>
+    <label>Entrada mínima ($)<input id="mEnt" type="number" inputmode="decimal" step="0.01"></label>
+    <label>Cuota 3 meses ($)<input id="m3" type="number" inputmode="decimal" step="0.01"></label>
+    <label>Cuota 6 meses ($)<input id="m6" type="number" inputmode="decimal" step="0.01"></label>
+    <label>Cuota 9 meses ($)<input id="m9" type="number" inputmode="decimal" step="0.01" placeholder="Vacío si no sale"></label>
+    <label>¿Y si da de entrada? ($)<input id="mNueva" type="number" inputmode="decimal" step="0.01" placeholder="Opcional"></label>
+  </div>
+  <label style="display:flex;align-items:center;gap:8px;margin-top:10px;font-weight:600;min-height:40px"><input id="mCal" type="checkbox" style="width:22px;min-height:22px;margin:0">Cuadrar con el día de cobro (fechas)</label>
+  <div id="mCalBox" class="row" hidden>
+    <label>Fecha en que lo saca<input id="mFecha" type="date"></label>
+    <label>Cobra<select id="mCobro"><option value="q">Cada quincena (15 y fin de mes)</option><option value="m">Cada mes (fin de mes)</option></select></label>
+    <label>Plazo<select id="mPlazo"><option value="3">3 meses</option><option value="6" selected>6 meses</option><option value="9">9 meses</option></select></label>
+  </div>
+  <label style="display:flex;align-items:center;gap:8px;margin-top:4px;font-weight:600;min-height:40px"><input id="mMes" type="checkbox" style="width:22px;min-height:22px;margin:0">¿Agregar el costo mensual debajo del semanal?</label>
+  <pre id="mTxt" style="white-space:pre-wrap;font:15px/1.5 inherit;background:var(--card);border-radius:10px;padding:12px;margin:12px 0 8px"></pre>
+  <button id="mCopiar" class="pri" style="width:100%">Copiar mensaje</button>
+  <p id="mOk" class="mut" role="status" style="margin:6px 0 0"></p>
+</div>
+
+<div id="tab-fichas" hidden>
+  <div style="display:flex;justify-content:space-between;align-items:center;margin-top:12px;position:relative">
+    <h2 style="font-size:22px">Especificaciones</h2>
+    <button id="fMas" aria-label="Más opciones" aria-expanded="false" style="border:0;font-size:22px;line-height:1;min-height:36px;padding:0 10px">⋯</button>
+    <div id="fMenu" hidden style="position:absolute;right:0;top:40px;z-index:3;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:4px;box-shadow:0 4px 16px #0002">
+      <button id="fFotoBtn" style="border:0;white-space:nowrap">📷 Cargar foto de ficha</button>
+    </div>
+  </div>
+  <input id="fFoto" type="file" accept="image/*" multiple hidden>
+  <p id="fOk" class="mut" role="status" style="margin:4px 0 0"></p>
+  <input id="fBuscar" type="search" placeholder="Escribe el modelo, ej. A17 o Spark 50" aria-label="Buscar modelo" style="margin-top:8px">
+  <div id="fRes" style="margin-top:10px;display:grid;gap:10px"></div>
+  <p class="mut" style="font-size:12px">Datos de fichas oficiales del fabricante o GSMArena. La RAM es la física (sin la virtual).</p>
+</div>
+
+<div id="tab-comparar" hidden>
+  <h2 style="font-size:22px;margin-top:12px">Comparar</h2>
+  <div class="row">
+    <label>Celular 1<input id="cA" placeholder="Escribe y elige"></label>
+    <label>Celular 2<input id="cB" placeholder="Escribe y elige"></label>
+  </div>
+  <datalist id="cLista"></datalist>
+  <div id="cVer" style="margin-top:12px"></div>
+  <div id="cTabla" style="margin-top:10px"></div>
+</div>
+
+<div id="tab-ajustes" hidden>
+<details open>
+  <summary>Tiendas y precios</summary>
+  <div class="bar">
+    <label>Tienda<select id="tienda"></select></label>
+    <button id="btnFoto">Agregar o cambiar precios</button>
+    <button id="btnNueva">Nueva tienda</button>
+    <button id="btnBorrar" style="border-color:var(--warn);color:var(--warn)">Borrar precios</button>
+  </div>
+  <p id="info" class="mut"></p>
+  <p class="mut" style="margin:4px 0 0">Para cambiar un solo precio, tócalo en la pestaña Precios.</p>
+</details>
+<details>
+  <summary>Ajustes de cálculo</summary>
+  <p class="mut">La cuota semanal se calcula sobre lo financiado (precio − entrada): un % de eso más un valor fijo. Salen de cotizaciones reales; ajústalos si el sistema te da otra cosa.</p>
+  <div class="f4">
+    <label>Entrada típica (% del precio)<input id="fE" type="number" step="0.01"></label>
+    <label>Entrada mínima normal (%)<input id="eLo" type="number" step="0.01"></label>
+    <label>Entrada máxima normal (%)<input id="eHi" type="number" step="0.01"></label>
+    <label>Financiado mínimo ($)<input id="fM" type="number" step="1"></label>
+    <label>3 meses: % financiado<input id="k3" type="number" step="0.01"></label>
+    <label>3 meses: + fijo ($)<input id="b3" type="number" step="0.01"></label>
+    <label>6 meses: % financiado<input id="k6" type="number" step="0.01"></label>
+    <label>6 meses: + fijo ($)<input id="b6" type="number" step="0.01"></label>
+    <label>9 meses: % financiado<input id="k9" type="number" step="0.01"></label>
+    <label>9 meses: + fijo ($)<input id="b9" type="number" step="0.01"></label>
+  </div>
+  <button id="btnAjustes">Guardar ajustes</button>
+</details>
+
+</div>
+
+<div id="adm" style="margin-top:28px;text-align:center">
+  <button id="admBtn" style="border:0;font-weight:400;font-size:14px;color:var(--mut);min-height:36px">Entrar</button>
+  <div id="admBox" hidden style="max-width:360px;margin:6px auto 0;text-align:start">
+    <p class="mut" style="margin:0 0 6px">Solo para quien administra los precios.</p>
+    <input id="admMail" type="email" autocomplete="username" placeholder="Correo" style="margin-bottom:6px">
+    <input id="admPass" type="password" autocomplete="current-password" placeholder="Contraseña" style="margin-bottom:8px">
+    <div style="display:flex;gap:8px"><button id="admCrear" style="flex:1">Crear cuenta</button><button id="admEntrar" class="pri" style="flex:1">Entrar</button></div>
+    <p id="admOk" class="mut" style="margin:6px 0 0"></p>
+  </div>
+</div>
+<div id="dlg" hidden role="dialog" aria-modal="true"><div>
+  <p id="dlgTxt"></p>
+  <input id="dlgIn" hidden>
+  <textarea id="dlgTa" hidden rows="8" style="width:100%;font:inherit;font-size:15px;padding:8px;border:1.5px solid var(--line);border-radius:8px;background:var(--bg);color:inherit;margin-bottom:12px"></textarea>
+  <div class="acts"><button id="dlgNo">Cancelar</button><button id="dlgSi" class="pri">Aceptar</button></div>
+</div></div>
+</main>
+
+<script id="respaldo" type="application/json">{"fecha":"17/12/2026","tiendas":{"advance":{"actualizado":1797356900000,"equipos":[{"alm":64,"marca":"Xiaomi","modelo":"A7","precio":150,"ram":6},{"alm":64,"marca":"Xiaomi","modelo":"A7 Pro","precio":169,"ram":4},{"alm":128,"marca":"Xiaomi","modelo":"A7 Pro","precio":172,"ram":8},{"alm":128,"marca":"Xiaomi","modelo":"15C","precio":183,"ram":8},{"alm":256,"marca":"Xiaomi","modelo":"15C","precio":195,"ram":4},{"alm":256,"marca":"Xiaomi","modelo":"15C","precio":200,"ram":8},{"alm":256,"marca":"Xiaomi","modelo":"15","precio":270,"ram":8},{"alm":128,"marca":"Xiaomi","modelo":"Note 15","precio":244,"ram":6},{"alm":256,"marca":"Xiaomi","modelo":"Note 15","precio":279,"ram":8},{"alm":256,"marca":"Xiaomi","modelo":"Note 15 Pro","precio":367,"ram":8},{"alm":256,"marca":"Xiaomi","modelo":"Note 15 Pro 5G","precio":451,"ram":8},{"alm":512,"marca":"Xiaomi","modelo":"Note 15 Pro 5G","precio":488,"ram":8},{"alm":256,"marca":"Xiaomi","modelo":"Note 15 Pro 5G+","precio":534,"ram":8},{"alm":512,"marca":"Xiaomi","modelo":"Note 15 Pro 5G+","precio":609,"ram":8},{"alm":128,"marca":"Xiaomi","modelo":"Redmi 17","precio":234,"ram":4},{"alm":256,"marca":"Xiaomi","modelo":"Redmi 17","precio":272,"ram":4},{"alm":128,"marca":"Xiaomi","modelo":"Note 17","precio":327,"ram":4},{"alm":256,"marca":"Xiaomi","modelo":"Note 17 Pro 5G","precio":466,"ram":12},{"alm":128,"marca":"Tecno","modelo":"Go 03","precio":226,"ram":8},{"alm":256,"marca":"Tecno","modelo":"Spark 50","precio":256,"ram":12},{"alm":256,"marca":"Tecno","modelo":"Spark 50 5G","precio":348,"ram":18},{"alm":256,"marca":"Tecno","modelo":"Camon 50 Pro","precio":396,"ram":16},{"alm":256,"marca":"Tecno","modelo":"Camon 50 Ultra","precio":473,"ram":16},{"alm":128,"marca":"Infinix","modelo":"Smart 20","precio":211,"ram":4},{"alm":256,"marca":"Infinix","modelo":"Smart 20","precio":235,"ram":8},{"alm":256,"marca":"Infinix","modelo":"Hot 70","precio":250,"ram":8},{"alm":256,"marca":"Infinix","modelo":"Hot 70 Pro+ 5G","precio":455,"ram":16},{"alm":256,"marca":"Infinix","modelo":"Note 60 Pro 5G","precio":544,"ram":16},{"alm":128,"marca":"Motorola","modelo":"G06","precio":174,"ram":4},{"alm":256,"marca":"Motorola","modelo":"G06","precio":193,"ram":4},{"alm":512,"marca":"Motorola","modelo":"G15","precio":195,"ram":8},{"alm":256,"marca":"Motorola","modelo":"G17","precio":239,"ram":4},{"alm":256,"marca":"Motorola","modelo":"G56","precio":286,"ram":8},{"alm":256,"marca":"Motorola","modelo":"G77","precio":419,"ram":8},{"alm":256,"marca":"Motorola","modelo":"Edge 70 Fusion","precio":510,"ram":8},{"alm":128,"marca":"Honor","modelo":"Play 10","precio":171,"ram":4},{"alm":256,"marca":"Honor","modelo":"X5c Plus","precio":210,"ram":4},{"alm":256,"marca":"Honor","modelo":"X7d","precio":289,"ram":8},{"alm":256,"marca":"Honor","modelo":"X8d","precio":401,"ram":8},{"alm":512,"marca":"Honor","modelo":"X8d","precio":441,"ram":8},{"alm":256,"marca":"Honor","modelo":"Magic 8 Lite","precio":527,"ram":8},{"alm":512,"marca":"Honor","modelo":"Magic 8 Lite","precio":614,"ram":8},{"alm":256,"marca":"Honor","modelo":"600E","precio":573,"ram":8},{"alm":512,"marca":"Honor","modelo":"600E","precio":654,"ram":8},{"alm":256,"marca":"Honor","modelo":"400 5G","precio":550,"ram":12},{"alm":128,"marca":"Samsung","modelo":"A07","precio":219,"ram":4},{"alm":128,"marca":"Samsung","modelo":"A17","precio":223,"ram":4},{"alm":256,"marca":"Samsung","modelo":"A17","precio":299,"ram":8},{"alm":256,"marca":"Samsung","modelo":"A37 5G","precio":533,"ram":8},{"alm":256,"marca":"Samsung","modelo":"A56 5G","precio":526,"ram":8},{"alm":256,"marca":"Samsung","modelo":"A57 5G","precio":624.99,"ram":12},{"alm":64,"marca":"ZTE","modelo":"A35e","precio":118,"ram":6},{"alm":128,"marca":"ZTE","modelo":"A56 Pro","precio":185,"ram":12},{"alm":256,"marca":"ZTE","modelo":"V70","precio":181,"ram":20},{"alm":256,"marca":"ZTE","modelo":"V80 Max","precio":212,"ram":14},{"alm":256,"marca":"ZTE","modelo":"V80 Max","precio":240,"ram":20},{"alm":256,"marca":"ZTE","modelo":"V80 Pro","precio":317,"ram":20},{"alm":256,"marca":"ZTE","modelo":"Nubia Air","precio":277,"ram":20}],"nombre":"Advance"},"novicompu":{"actualizado":1797390000000,"equipos":[{"alm":64,"marca":"ENV","modelo":"17 Pro","precio":130,"ram":4},{"alm":128,"marca":"ENV","modelo":"17 Pro","precio":153,"ram":4},{"alm":128,"marca":"ENV","modelo":"17 Pro Max","precio":181,"ram":6},{"alm":256,"marca":"ENV","modelo":"17 Pro Max","precio":202,"ram":6},{"alm":256,"marca":"ENV","modelo":"18 Ultra","precio":205,"ram":6},{"alm":128,"marca":"ENV","modelo":"18 Ultra Gaming","precio":184,"ram":6},{"alm":256,"marca":"ENV","modelo":"A18","precio":168,"ram":6},{"alm":256,"marca":"ENV","modelo":"A20","precio":186,"ram":8},{"alm":64,"marca":"ENV","modelo":"Neo","precio":100,"ram":2},{"alm":128,"marca":"ENV","modelo":"Neo","precio":116,"ram":4},{"alm":64,"marca":"ENV","modelo":"Neo 2","precio":104,"ram":4},{"alm":128,"marca":"ENV","modelo":"Neo Pro Max","precio":152,"ram":4},{"alm":256,"marca":"ENV","modelo":"Neo Pro Max","precio":186,"ram":4},{"alm":128,"marca":"ENV","modelo":"Note 16","precio":149,"ram":4},{"alm":128,"marca":"ENV","modelo":"Note 20","precio":154,"ram":4},{"alm":256,"marca":"ENV","modelo":"Note 20","precio":197,"ram":8},{"alm":128,"marca":"ENV","modelo":"Note X","precio":121,"ram":4},{"alm":256,"marca":"ENV","modelo":"Spartan GT99","precio":233,"ram":8},{"alm":256,"marca":"Honor","modelo":"400 5G","precio":483,"ram":8},{"alm":256,"marca":"Honor","modelo":"400 5G","precio":488,"ram":12},{"alm":512,"marca":"Honor","modelo":"400 5G","precio":529,"ram":12},{"alm":256,"marca":"Honor","modelo":"400 Lite","precio":400,"ram":12},{"alm":512,"marca":"Honor","modelo":"400 Pro","precio":806,"ram":12},{"alm":256,"marca":"Honor","modelo":"600","precio":689,"ram":8},{"alm":256,"marca":"Honor","modelo":"600","precio":711,"ram":12},{"alm":512,"marca":"Honor","modelo":"600","precio":774,"ram":8},{"alm":512,"marca":"Honor","modelo":"600","precio":827,"ram":12},{"alm":512,"marca":"Honor","modelo":"600 Pro","precio":1059,"ram":12},{"alm":256,"marca":"Honor","modelo":"Magic 8 Lite","precio":472,"ram":8},{"alm":512,"marca":"Honor","modelo":"Magic 8 Lite","precio":504,"ram":8},{"alm":256,"marca":"Honor","modelo":"Magic7 Lite 5G","precio":381,"ram":8},{"alm":512,"marca":"Honor","modelo":"Magic7 Lite 5G","precio":446,"ram":8},{"alm":64,"marca":"Honor","modelo":"Play 10","precio":138,"ram":6},{"alm":128,"marca":"Honor","modelo":"Play 10","precio":181,"ram":4},{"alm":256,"marca":"Honor","modelo":"X5c Plus","precio":191,"ram":8},{"alm":256,"marca":"Honor","modelo":"X5c Plus","precio":212,"ram":6},{"alm":256,"marca":"Honor","modelo":"X6c","precio":212,"ram":6},{"alm":256,"marca":"Honor","modelo":"X6e","precio":304,"ram":4},{"alm":256,"marca":"Honor","modelo":"X7d","precio":265,"ram":6},{"alm":256,"marca":"Honor","modelo":"X7d","precio":305,"ram":8},{"alm":256,"marca":"Honor","modelo":"X8d","precio":405,"ram":8},{"alm":512,"marca":"Honor","modelo":"X8d","precio":444,"ram":8},{"alm":256,"marca":"Honor","modelo":"X9c 5G","precio":370,"ram":8},{"alm":256,"marca":"Infinix","modelo":"GT 30","precio":331,"ram":8},{"alm":256,"marca":"Infinix","modelo":"GT 30 Pro 5G","precio":392,"ram":12},{"alm":512,"marca":"Infinix","modelo":"GT 30 Pro 5G","precio":440,"ram":12},{"alm":256,"marca":"Infinix","modelo":"Hot 60 Pro","precio":324,"ram":8},{"alm":256,"marca":"Infinix","modelo":"Hot 60 Pro+","precio":356,"ram":8},{"alm":256,"marca":"Infinix","modelo":"Hot 70","precio":247,"ram":4},{"alm":256,"marca":"Infinix","modelo":"Note 50","precio":271,"ram":8},{"alm":256,"marca":"Infinix","modelo":"Note 50 Pro","precio":387,"ram":8},{"alm":256,"marca":"Infinix","modelo":"Note 50 Pro","precio":396,"ram":12},{"alm":256,"marca":"Infinix","modelo":"Note 60 5G","precio":403,"ram":8},{"alm":256,"marca":"Infinix","modelo":"Note 60 Pro 5G","precio":557,"ram":8},{"alm":128,"marca":"Infinix","modelo":"Smart 10","precio":144,"ram":4},{"alm":128,"marca":"Infinix","modelo":"Smart 20","precio":204,"ram":4},{"alm":256,"marca":"Infinix","modelo":"Smart 20","precio":241,"ram":4},{"alm":512,"marca":"Motorola","modelo":"Edge 60","precio":476,"ram":12},{"alm":256,"marca":"Motorola","modelo":"Edge 60 Fusion","precio":419,"ram":8},{"alm":256,"marca":"Motorola","modelo":"Edge 70 Fusion","precio":541,"ram":8},{"alm":128,"marca":"Motorola","modelo":"G05","precio":122,"ram":4},{"alm":128,"marca":"Motorola","modelo":"G06","precio":147,"ram":4},{"alm":256,"marca":"Motorola","modelo":"G06","precio":161,"ram":8},{"alm":256,"marca":"Motorola","modelo":"G15","precio":220,"ram":4},{"alm":512,"marca":"Motorola","modelo":"G15","precio":250,"ram":4},{"alm":256,"marca":"Motorola","modelo":"G17","precio":255,"ram":4},{"alm":256,"marca":"Motorola","modelo":"G56","precio":298,"ram":8},{"alm":256,"marca":"Motorola","modelo":"G67","precio":387,"ram":8},{"alm":256,"marca":"Motorola","modelo":"G77","precio":403,"ram":8},{"alm":128,"marca":"Samsung","modelo":"A07","precio":207,"ram":4},{"alm":128,"marca":"Samsung","modelo":"A17","precio":260,"ram":4},{"alm":256,"marca":"Samsung","modelo":"A17","precio":329,"ram":8},{"alm":256,"marca":"Samsung","modelo":"A26 5G","precio":371,"ram":8},{"alm":256,"marca":"Samsung","modelo":"A36 5G","precio":455,"ram":8},{"alm":256,"marca":"Samsung","modelo":"A37 5G","precio":552,"ram":8},{"alm":256,"marca":"Samsung","modelo":"A56 5G","precio":536,"ram":8},{"alm":256,"marca":"Samsung","modelo":"A56 5G","precio":557,"ram":12},{"alm":256,"marca":"Samsung","modelo":"S25","precio":817,"ram":12},{"alm":512,"marca":"Samsung","modelo":"S25 Ultra","precio":1241,"ram":12},{"alm":512,"marca":"Samsung","modelo":"S25+","precio":1013,"ram":12},{"alm":512,"marca":"Samsung","modelo":"S26 Ultra","precio":1506,"ram":12},{"alm":256,"marca":"Xiaomi","modelo":"15","precio":318,"ram":8},{"alm":128,"marca":"Xiaomi","modelo":"15C","precio":191,"ram":4},{"alm":256,"marca":"Xiaomi","modelo":"15C","precio":231,"ram":4},{"alm":256,"marca":"Xiaomi","modelo":"15C","precio":256,"ram":8},{"alm":64,"marca":"Xiaomi","modelo":"A5","precio":101,"ram":3},{"alm":128,"marca":"Xiaomi","modelo":"A5","precio":121,"ram":4},{"alm":128,"marca":"Xiaomi","modelo":"A7 Pro","precio":179,"ram":4},{"alm":128,"marca":"Xiaomi","modelo":"Note 15","precio":244,"ram":6},{"alm":256,"marca":"Xiaomi","modelo":"Note 15","precio":323,"ram":8},{"alm":256,"marca":"Xiaomi","modelo":"Note 15 5G","precio":345,"ram":8},{"alm":256,"marca":"Xiaomi","modelo":"Note 15 Pro","precio":399,"ram":8},{"alm":256,"marca":"Xiaomi","modelo":"Note 15 Pro 5G","precio":466,"ram":8},{"alm":512,"marca":"Xiaomi","modelo":"Note 15 Pro 5G","precio":487,"ram":8},{"alm":512,"marca":"Xiaomi","modelo":"Note 15 Pro 5G+","precio":614,"ram":12},{"alm":256,"marca":"Xiaomi","modelo":"Note 17","precio":337,"ram":6},{"alm":256,"marca":"Xiaomi","modelo":"Note 17 Pro 5G","precio":435,"ram":6},{"alm":256,"marca":"Xiaomi","modelo":"Poco X7","precio":328,"ram":8},{"alm":512,"marca":"Xiaomi","modelo":"Poco X7","precio":387,"ram":12},{"alm":512,"marca":"Xiaomi","modelo":"Poco X7 Pro","precio":476,"ram":12},{"alm":256,"marca":"Xiaomi","modelo":"Redmi 17","precio":265,"ram":4},{"alm":512,"marca":"Honor","modelo":"600E","precio":530,"ram":8}],"nombre":"Novicompu"}},"fichas":[{"marca":"Honor","modelo":"400 5G","nombre":"Honor 400","procesador":"Snapdragon 7 Gen 3","ram":"8 GB / 12 GB","ramReal":[8,12],"red":"5G","pantalla":"6.55\" AMOLED 1.5K, 120 Hz","camara":"200 MP con OIS + gran angular 12 MP · frontal 50 MP","bateria":"5300 mAh, carga 66 W","memoria":"256 o 512 GB (sin microSD)","cam":7.8,"camPor":"200 MP con sensor grande (1/1.4\") y estabilizador","inalambrica":"No","curva":"No, plana"},{"marca":"Honor","modelo":"400 Lite","nombre":"Honor 400 Lite","procesador":"MediaTek Dimensity 7025 Ultra","ram":"8 GB / 12 GB","ramReal":[8,12],"red":"5G","pantalla":"6.7\" AMOLED FHD+, 120 Hz","camara":"108 MP + 5 MP · frontal 16 MP","bateria":"5230 mAh, carga 35 W","memoria":"256 GB (sin microSD)","cam":5.4,"camPor":"108 MP","inalambrica":"No","curva":"No, plana"},{"marca":"Honor","modelo":"400 Pro","nombre":"Honor 400 Pro","procesador":"Snapdragon 8 Gen 3","ram":"12 GB","ramReal":[12],"red":"5G","pantalla":"6.7\" AMOLED curva 1.5K, 120 Hz","curva":"Sí, curva","camara":"200 MP con OIS + tele 50 MP 3x + gran angular 12 MP · frontal 50 MP","bateria":"5300 mAh, carga 100 W","memoria":"512 GB (sin microSD)","resistencia":"IP68/IP69","cam":8.7,"camPor":"200 MP con teleobjetivo 3x estabilizado","inalambrica":"Sí, 50 W"},{"marca":"Honor","modelo":"600","nombre":"Honor 600","pantalla":"6.57\" AMOLED 1.5K, 120 Hz","procesador":"Snapdragon 7 Gen 4","ram":"8 GB / 12 GB","ramReal":[8,12],"red":"5G","camara":"200 MP con OIS + gran angular 12 MP · frontal 50 MP","bateria":"7000 mAh, carga 80 W (6400 mAh en Europa)","memoria":"256 o 512 GB (sin microSD)","resistencia":"IP66","cam":8.0,"camPor":"200 MP con sensor grande y estabilizador","inalambrica":"No","curva":"No, plana"},{"marca":"Honor","modelo":"600 Pro","nombre":"Honor 600 Pro","procesador":"Snapdragon 8 Elite","ram":"12 GB","ramReal":[12],"red":"5G","pantalla":"6.57\" AMOLED, 120 Hz","camara":"200 MP con OIS + tele periscópico 50 MP 3.5x + gran angular 12 MP · frontal 50 MP","bateria":"7000 mAh, carga 80 W (6400 mAh en Europa)","memoria":"512 GB (sin microSD)","resistencia":"IP68/IP69/IP69K","cam":9.0,"camPor":"200 MP con teleobjetivo periscópico","inalambrica":"Sí, 50 W","curva":"No, plana"},{"bateria":"6520 mAh, carga 45 W","marca":"Honor","modelo":"600E","nombre":"Honor 600e","pantalla":"6.6\" AMOLED, 120 Hz","procesador":"MediaTek Dimensity 7100","ram":"8 GB","ramReal":[8],"red":"5G","camara":"108 MP + gran angular 5 MP · frontal 16 MP","memoria":"256 o 512 GB (sin microSD)","resistencia":"IP66","cam":5.6,"camPor":"108 MP","inalambrica":"No","curva":"No, plana"},{"bateria":"7500 mAh, carga 66 W","marca":"Honor","modelo":"Magic 8 Lite","nombre":"Honor Magic8 Lite","pantalla":"6.79\" AMOLED 1.5K, 120 Hz","procesador":"Snapdragon 6 Gen 4","ram":"8 GB","ramReal":[8],"red":"5G","camara":"108 MP con OIS + gran angular 5 MP · frontal 16 MP","memoria":"256 o 512 GB (sin microSD)","resistencia":"IP68/IP69K, caídas de hasta 2.5 m","cam":6.3,"camPor":"108 MP con estabilizador","inalambrica":"No","curva":"No, plana"},{"marca":"Honor","modelo":"Magic7 Lite 5G","nombre":"Honor Magic7 Lite","procesador":"Snapdragon 6 Gen 1","ram":"8 GB","ramReal":[8],"red":"5G","pantalla":"6.78\" AMOLED curva 1.5K, 120 Hz","curva":"Sí, curva","camara":"108 MP con OIS + gran angular 5 MP · frontal 16 MP","bateria":"6600 mAh, carga 66 W","memoria":"256 o 512 GB (sin microSD)","cam":6.0,"camPor":"108 MP con estabilizador","inalambrica":"No"},{"marca":"Honor","modelo":"Play 10","nombre":"Honor Play 10","procesador":"MediaTek Helio G81","ram":"3 / 4 GB","ramReal":[3,4],"red":"4G","pantalla":"6.74\" LCD HD+, 90 Hz","camara":"13 MP · frontal 5 MP","bateria":"5000 mAh","memoria":"64 o 128 GB + microSD","cam":2.7,"camPor":"13 MP","inalambrica":"No","curva":"No, plana"},{"bateria":"5260 mAh, carga 15 W","marca":"Honor","modelo":"X5c Plus","nombre":"Honor X5c Plus","procesador":"MediaTek Helio G81","ram":"4 / 6 GB","ramReal":[4,6],"red":"4G","pantalla":"6.74\" LCD HD+, 90 Hz","camara":"50 MP · frontal 5 MP","memoria":"128 o 256 GB + microSD","cam":3.7,"camPor":"50 MP","inalambrica":"No","curva":"No, plana"},{"marca":"Honor","modelo":"X6e","nombre":"Honor X6e","procesador":"MediaTek Helio G81 Ultra","ram":"4 GB","ramReal":[4],"red":"4G","pantalla":"6.61\" LCD HD+, 120 Hz","camara":"50 MP · frontal 5 MP","bateria":"7500 mAh, carga 45 W","memoria":"128 o 256 GB + microSD","resistencia":"IP64","cam":3.8,"camPor":"50 MP","inalambrica":"No","curva":"No, plana"},{"bateria":"6500 mAh, carga 35 W","camara":"108 MP + 2 MP · frontal 8 MP","marca":"Honor","memoria":"256 GB","modelo":"X7d","nombre":"Honor X7d","procesador":"Snapdragon 685 (versión 4G)","ram":"8 GB (+8 GB virtual)","ramReal":[8],"red":"4G","resistencia":"IP65 y caídas de hasta 2 m","pantalla":"6.77\" LCD HD+, 120 Hz","cam":4.3,"camPor":"108 MP sin estabilizador","inalambrica":"No","curva":"No, plana"},{"bateria":"7000 mAh, carga 45 W","marca":"Honor","modelo":"X8d","nombre":"Honor X8d","pantalla":"6.77\" AMOLED, 120 Hz","procesador":"Snapdragon 6s 4G Gen 2","ram":"8 GB","ramReal":[8],"red":"4G","camara":"108 MP con OIS + gran angular 5 MP · frontal 16 MP","memoria":"256 o 512 GB + microSD","resistencia":"IP65, caídas de hasta 2 m","cam":5.9,"camPor":"108 MP con estabilizador","inalambrica":"No","curva":"No, plana"},{"marca":"Honor","modelo":"X9c 5G","nombre":"Honor X9c","procesador":"Snapdragon 6 Gen 1","ram":"8 GB / 12 GB","ramReal":[8,12],"red":"5G","pantalla":"6.78\" AMOLED curva 1.5K, 120 Hz","curva":"Sí, curva","camara":"108 MP con OIS + gran angular 5 MP · frontal 16 MP","bateria":"6600 mAh, carga 66 W","memoria":"256 GB (sin microSD)","resistencia":"IP65M, caídas de hasta 2 m","cam":6.0,"camPor":"108 MP con estabilizador","inalambrica":"No"},{"marca":"Infinix","modelo":"GT 30","nombre":"Infinix GT 30","procesador":"MediaTek Dimensity 7400","ram":"8 GB / 12 GB","ramReal":[8,12],"red":"5G","pantalla":"6.78\" AMOLED 1.5K, 144 Hz","camara":"64 MP + gran angular 8 MP · frontal 13 MP","bateria":"5500 mAh, carga 45 W","memoria":"256 o 512 GB (sin microSD)","cam":5.6,"camPor":"64 MP Sony, video 4K","inalambrica":"No","curva":"No, plana"},{"marca":"Infinix","modelo":"GT 30 Pro 5G","nombre":"Infinix GT 30 Pro","procesador":"MediaTek Dimensity 8350 Ultimate","ram":"8 GB / 12 GB","ramReal":[8,12],"red":"5G","pantalla":"6.78\" AMOLED 1.5K, 144 Hz","camara":"108 MP + gran angular 8 MP · frontal 13 MP","bateria":"5500 mAh, carga 45 W (inalámbrica 30 W)","memoria":"256 o 512 GB (sin microSD)","resistencia":"IP64","cam":5.8,"camPor":"108 MP, video 4K","inalambrica":"Sí, 30 W","curva":"No, plana"},{"marca":"Infinix","modelo":"Hot 60 Pro","nombre":"Infinix Hot 60 Pro","procesador":"MediaTek Helio G200","ram":"8 GB","ramReal":[8],"red":"4G","pantalla":"6.78\" AMOLED 1.5K, 144 Hz","curva":"No, plana","camara":"50 MP · frontal 13 MP","bateria":"5160 mAh, carga 45 W","memoria":"256 GB + microSD","cam":4.8,"camPor":"50 MP","inalambrica":"No"},{"marca":"Infinix","modelo":"Hot 60 Pro+","nombre":"Infinix Hot 60 Pro+","procesador":"MediaTek Helio G200","ram":"8 GB","ramReal":[8],"red":"4G","pantalla":"6.78\" AMOLED curva 1.5K, 144 Hz","curva":"Sí, curva","camara":"50 MP · frontal 13 MP","bateria":"5160 mAh, carga 45 W","memoria":"256 GB (sin microSD)","resistencia":"IP65","cam":4.8,"camPor":"50 MP","inalambrica":"No"},{"bateria":"6000 mAh, carga 45 W","camara":"50 MP · frontal 8 MP","curva":"No, plana","marca":"Infinix","memoria":"128 o 256 GB + microSD","modelo":"Hot 70","nombre":"Infinix Hot 70","pantalla":"6.78\" HD+ LCD, 120 Hz","procesador":"MediaTek Helio G100 Ultimate","ram":"4 GB (+4 GB virtual en la versión que se vende aquí)","ramReal":[4,6],"red":"4G","resistencia":"IP65, caídas de hasta 1.5 m","cam":4.1,"camPor":"50 MP","inalambrica":"No"},{"bateria":"6000 mAh","marca":"Infinix","modelo":"Hot 70 Pro+ 5G","nombre":"Infinix Hot 70 Pro+ 5G","pantalla":"6.76\" LCD, 144 Hz","procesador":"MediaTek Dimensity 7100","ram":"8 GB","ramReal":[8],"red":"5G","camara":"50 MP · frontal 8 MP","memoria":"256 GB + microSD","cam":4.8,"camPor":"50 MP","inalambrica":"No","curva":"No, plana"},{"marca":"Infinix","modelo":"Note 50","nombre":"Infinix Note 50","procesador":"MediaTek Helio G100 Ultimate","ram":"8 GB","ramReal":[8],"red":"4G","pantalla":"6.78\" AMOLED FHD+, 144 Hz","camara":"50 MP con OIS + 2 MP · frontal 13 MP","bateria":"5200 mAh, carga 45 W (inalámbrica 30 W)","memoria":"256 GB","cam":5.6,"camPor":"50 MP con estabilizador","inalambrica":"Sí, 30 W","curva":"No, plana"},{"marca":"Infinix","modelo":"Note 50 Pro","nombre":"Infinix Note 50 Pro","procesador":"MediaTek Helio G100 Ultimate","ram":"8 GB / 12 GB","ramReal":[8,12],"red":"4G","pantalla":"6.78\" AMOLED FHD+, 144 Hz","camara":"50 MP con OIS + gran angular 8 MP · frontal 32 MP","bateria":"5200 mAh, carga 90 W (inalámbrica 30 W)","memoria":"256 GB + microSD","resistencia":"IP64","cam":6.3,"camPor":"estabilizador y selfie de 32 MP","inalambrica":"Sí, 30 W","curva":"No, plana"},{"bateria":"6500 mAh, carga 90 W","camara":"Sony 50 MP con OIS + gran angular 8 MP · frontal 13 MP, video 4K","marca":"Infinix","memoria":"128 o 256 GB (sin microSD)","modelo":"Note 60 Pro 5G","nombre":"Infinix Note 60 Pro 5G","pantalla":"6.78\" AMOLED 1.5K, 144 Hz, Gorilla Glass 7i + mini pantalla trasera","procesador":"Snapdragon 7s Gen 4","ram":"8 o 12 GB (la lista dice 16 porque suma la virtual)","ramReal":[8,12],"red":"5G","cam":6.5,"camPor":"Sony IMX766 con estabilizador, video 4K","inalambrica":"Sí, 30 W","curva":"No, plana"},{"marca":"Infinix","modelo":"Smart 10","nombre":"Infinix Smart 10","procesador":"Unisoc T7250","ram":"3 GB / 4 GB","ramReal":[3,4],"red":"4G","pantalla":"6.67\" LCD HD+, 120 Hz","camara":"8 MP · frontal 8 MP","bateria":"5000 mAh","memoria":"64 o 128 GB + microSD","resistencia":"IP64","cam":2.3,"camPor":"8 MP","inalambrica":"No","curva":"No, plana"},{"bateria":"5200 mAh","marca":"Infinix","modelo":"Smart 20","nombre":"Infinix Smart 20","pantalla":"6.78\" LCD HD+, 120 Hz","procesador":"MediaTek Helio G81 Ultimate","ram":"4 GB","ramReal":[4],"red":"4G","camara":"8 MP · frontal 8 MP","memoria":"64, 128 o 256 GB + microSD","resistencia":"IP64","cam":2.3,"camPor":"8 MP","inalambrica":"No","curva":"No, plana"},{"marca":"Motorola","modelo":"Edge 60","nombre":"Motorola Edge 60","procesador":"MediaTek Dimensity 7400","ram":"8 GB / 12 GB","ramReal":[8,12],"red":"5G","pantalla":"6.67\" pOLED curva 1.5K, 120 Hz","curva":"Sí, curva","camara":"50 MP con OIS + gran angular 50 MP + tele 10 MP 3x · frontal 50 MP","bateria":"5200 mAh, carga 68 W","memoria":"256 o 512 GB (sin microSD)","resistencia":"IP68/IP69","cam":7.8,"camPor":"teleobjetivo 3x y gran angular de 50 MP","inalambrica":"No"},{"marca":"Motorola","modelo":"Edge 60 Fusion","nombre":"Motorola Edge 60 Fusion","procesador":"MediaTek Dimensity 7300 o 7400 (según versión)","ram":"8 GB / 12 GB","ramReal":[8,12],"red":"5G","pantalla":"6.67\" pOLED curva 1.5K, 120 Hz","curva":"Sí, curva","camara":"50 MP con OIS + gran angular 13 MP · frontal 32 MP","bateria":"5200 mAh, carga 68 W","memoria":"256 GB","resistencia":"IP68/IP69","cam":6.8,"camPor":"sensor Sony con estabilizador","inalambrica":"No"},{"bateria":"7000 mAh, carga 68 W","marca":"Motorola","modelo":"Edge 70 Fusion","nombre":"Motorola Edge 70 Fusion","pantalla":"6.78\" AMOLED curva 1.5K, 144 Hz","procesador":"Snapdragon 7s Gen 3 (en algunos países 7s Gen 4)","ram":"8 GB / 12 GB","ramReal":[8,12],"red":"5G","camara":"50 MP con OIS + gran angular 13 MP · frontal 32 MP","memoria":"256 GB (sin microSD)","resistencia":"IP68/IP69","cam":7.0,"camPor":"sensor Sony con estabilizador","inalambrica":"No","curva":"Sí, curva"},{"marca":"Motorola","modelo":"G05","nombre":"Motorola Moto G05","procesador":"MediaTek Helio G81 Extreme","ram":"4 GB","ramReal":[4],"red":"4G","pantalla":"6.67\" LCD HD+, 90 Hz","camara":"50 MP · frontal 8 MP","bateria":"5200 mAh, carga 18 W","memoria":"128 GB + microSD","cam":3.8,"camPor":"50 MP","inalambrica":"No","curva":"No, plana"},{"marca":"Motorola","modelo":"G06","nombre":"Motorola Moto G06","procesador":"MediaTek Helio G81 Extreme","ram":"4 GB","ramReal":[4],"red":"4G","pantalla":"6.88\" LCD HD+, 120 Hz","camara":"50 MP · frontal 8 MP","bateria":"5200 mAh, carga 18 W","memoria":"128 o 256 GB + microSD","resistencia":"IP64","cam":3.9,"camPor":"50 MP","inalambrica":"No","curva":"No, plana"},{"marca":"Motorola","modelo":"G15","nombre":"Motorola Moto G15","procesador":"MediaTek Helio G81 Extreme","ram":"4 GB / 8 GB","ramReal":[4,8],"red":"4G","pantalla":"6.72\" LCD FHD+, 90 Hz","camara":"50 MP + gran angular 5 MP · frontal 8 MP","bateria":"5200 mAh, carga 18 W","memoria":"256 o 512 GB + microSD","cam":4.0,"camPor":"50 MP + gran angular","inalambrica":"No","curva":"No, plana"},{"bateria":"5200 mAh","marca":"Motorola","modelo":"G17","nombre":"Motorola Moto G17","pantalla":"6.72\" LCD FHD+, 60 Hz","procesador":"MediaTek Helio G81 Extreme","ram":"4 GB / 8 GB","ramReal":[4,8],"red":"4G","camara":"50 MP + gran angular 5 MP · frontal 32 MP","memoria":"256 GB + microSD","resistencia":"IP64","cam":4.2,"camPor":"50 MP + gran angular, selfie 32 MP","inalambrica":"No","curva":"No, plana"},{"marca":"Motorola","modelo":"G56","nombre":"Motorola Moto G56","procesador":"MediaTek Dimensity 7060","ram":"4 GB / 8 GB","ramReal":[4,8],"red":"5G","pantalla":"6.72\" LCD FHD+, 120 Hz","camara":"50 MP + gran angular 8 MP · frontal 32 MP","bateria":"5200 mAh, carga 30 W","memoria":"256 GB + microSD","resistencia":"IP68/IP69","cam":4.8,"camPor":"50 MP + gran angular","inalambrica":"No","curva":"No, plana"},{"bateria":"5200 mAh, carga 30 W","marca":"Motorola","modelo":"G67","nombre":"Motorola Moto G67","pantalla":"6.78\" AMOLED, 120 Hz","procesador":"MediaTek Dimensity 6300","ram":"4 GB","ramReal":[4],"red":"5G","camara":"50 MP + gran angular 8 MP · frontal 32 MP","memoria":"256 GB + microSD","resistencia":"IP63","cam":4.8,"camPor":"50 MP + gran angular","inalambrica":"No","curva":"No, plana"},{"bateria":"5200 mAh, carga 30 W","marca":"Motorola","modelo":"G77","nombre":"Motorola Moto G77","pantalla":"6.78\" AMOLED 1.5K, 120 Hz","procesador":"MediaTek Dimensity 6400","ram":"8 GB / 12 GB","ramReal":[8,12],"red":"5G","camara":"108 MP + gran angular 8 MP · frontal 32 MP","memoria":"256 GB + microSD","resistencia":"IP64","cam":5.6,"camPor":"108 MP Sony con estabilizador; flojo en video","inalambrica":"No","curva":"No, plana"},{"bateria":"5000 mAh, carga 25 W","camara":"50 MP + 2 MP · frontal 8 MP","curva":"No, plana","marca":"Samsung","memoria":"64 o 128 GB + microSD","modelo":"A07","nombre":"Samsung Galaxy A07","pantalla":"6.7\" HD+ PLS LCD, 90 Hz","procesador":"MediaTek Helio G99","ram":"4 o 6 GB","ramReal":[4,6],"red":"4G","resistencia":"IP54","cam":4.0,"camPor":"50 MP","inalambrica":"No"},{"bateria":"5000 mAh, carga 25 W","camara":"50 MP con OIS + 5 MP + 2 MP · frontal 13 MP","curva":"No, plana","marca":"Samsung","memoria":"128 o 256 GB + microSD","modelo":"A17","nombre":"Samsung Galaxy A17","pantalla":"6.7\" FHD+ Super AMOLED, 90 Hz","procesador":"MediaTek Helio G99 (versión 4G) o Exynos 1330 (versión 5G)","ram":"4 a 8 GB (8 GB en 256 GB)","ramReal":[4,8],"red":"4G","cam":5.0,"camPor":"50 MP con estabilizador","inalambrica":"No"},{"bateria":"5000 mAh, carga 25 W","camara":"50 MP con OIS · frontal 8 MP","curva":"No, plana","marca":"Samsung","memoria":"128 o 256 GB + microSD","modelo":"A26 5G","nombre":"Samsung Galaxy A26 5G","pantalla":"6.7\" FHD+ Super AMOLED, 120 Hz","procesador":"Exynos 1380 (en Latinoamérica puede venir con Exynos 1280)","ram":"6 u 8 GB","ramReal":[6,8],"red":"5G","resistencia":"IP67","cam":5.6,"camPor":"50 MP con estabilizador","inalambrica":"No"},{"marca":"Samsung","modelo":"A36 5G","nombre":"Samsung Galaxy A36 5G","procesador":"Snapdragon 6 Gen 3","ram":"6 GB / 8 GB","ramReal":[6,8],"red":"5G","pantalla":"6.7\" FHD+ Super AMOLED, 120 Hz","curva":"No, plana","camara":"50 MP con OIS + gran angular 8 MP + macro 5 MP · frontal 12 MP","bateria":"5000 mAh, carga 45 W","memoria":"256 GB (sin microSD)","resistencia":"IP67","cam":6.4,"camPor":"50 MP con estabilizador","inalambrica":"No"},{"bateria":"5000 mAh, carga 45 W","camara":"50 MP con estabilizador + gran angular 8 MP + macro 5 MP · frontal 12 MP, video 4K","curva":"No, plana","marca":"Samsung","memoria":"256 GB (sin microSD)","modelo":"A37 5G","nombre":"Samsung Galaxy A37 5G","pantalla":"6.7\" FHD+ Super AMOLED, 120 Hz","procesador":"Exynos 1480","ram":"6 u 8 GB","ramReal":[6,8],"red":"5G","resistencia":"IP68, Gorilla Glass Victus+","cam":6.6,"camPor":"mismo sensor grande que el A57, con estabilizador","inalambrica":"No"},{"bateria":"5000 mAh, carga 45 W","camara":"50 MP con OIS + 12 MP + 5 MP · frontal 12 MP","curva":"No, plana","marca":"Samsung","memoria":"128 o 256 GB (sin microSD)","modelo":"A56 5G","nombre":"Samsung Galaxy A56 5G","pantalla":"6.7\" FHD+ Super AMOLED, 120 Hz","procesador":"Exynos 1580","ram":"8 o 12 GB","ramReal":[8,12],"red":"5G","resistencia":"IP67","cam":6.7,"camPor":"114 puntos en DXOMARK","inalambrica":"No"},{"bateria":"5000 mAh, carga 45 W","camara":"50 MP con estabilizador + gran angular 12 MP + macro 5 MP · frontal 12 MP, video 4K","curva":"No, plana","marca":"Samsung","memoria":"256 o 512 GB (sin microSD)","modelo":"A57 5G","nombre":"Samsung Galaxy A57 5G","pantalla":"6.7\" FHD+ Super AMOLED Plus, 120 Hz","procesador":"Exynos 1680","ram":"8 o 12 GB","ramReal":[8,12],"red":"5G","cam":6.9,"camPor":"sensor grande (1/1.56\") con estabilizador","inalambrica":"No","resistencia":"IP68, Gorilla Glass Victus+"},{"marca":"Samsung","modelo":"S25","nombre":"Samsung Galaxy S25","procesador":"Snapdragon 8 Elite for Galaxy","ram":"12 GB","ramReal":[12],"red":"5G","pantalla":"6.2\" Dynamic AMOLED 2X, 120 Hz","curva":"No, plana","camara":"50 MP con OIS + gran angular 12 MP + tele 10 MP 3x · frontal 12 MP","bateria":"4000 mAh, carga 25 W","memoria":"256 o 512 GB (sin microSD)","resistencia":"IP68","cam":8.3,"camPor":"trío con teleobjetivo 3x","inalambrica":"Sí, 15 W"},{"marca":"Samsung","modelo":"S25+","nombre":"Samsung Galaxy S25+","procesador":"Snapdragon 8 Elite for Galaxy","ram":"12 GB","ramReal":[12],"red":"5G","pantalla":"6.7\" Dynamic AMOLED 2X QHD+, 120 Hz","curva":"No, plana","camara":"50 MP con OIS + gran angular 12 MP + tele 10 MP 3x · frontal 12 MP","bateria":"4900 mAh, carga 45 W","memoria":"512 GB (sin microSD)","resistencia":"IP68","cam":8.4,"camPor":"trío con teleobjetivo 3x","inalambrica":"Sí, 15 W"},{"marca":"Samsung","modelo":"S25 Ultra","nombre":"Samsung Galaxy S25 Ultra","procesador":"Snapdragon 8 Elite for Galaxy","ram":"12 GB","ramReal":[12],"red":"5G","pantalla":"6.9\" Dynamic AMOLED 2X QHD+, 120 Hz","curva":"No, plana","camara":"200 MP + gran angular 50 MP + tele 10 MP 3x + tele 50 MP 5x · frontal 12 MP","bateria":"5000 mAh, carga 45 W","memoria":"512 GB (sin microSD)","resistencia":"IP68, S Pen incluido","cam":9.3,"camPor":"151 puntos en DXOMARK, zoom 5x","inalambrica":"Sí, 15 W"},{"marca":"Samsung","modelo":"S26 Ultra","nombre":"Samsung Galaxy S26 Ultra","procesador":"Snapdragon 8 Elite Gen 5 for Galaxy","ram":"12 GB","ramReal":[12],"red":"5G","pantalla":"6.9\" Dynamic AMOLED 2X QHD+, 120 Hz, pantalla de privacidad","curva":"No, plana","camara":"200 MP + gran angular 50 MP + tele 50 MP 5x + tele 3x · frontal 12 MP","bateria":"5000 mAh, carga 60 W","memoria":"512 GB (sin microSD)","resistencia":"IP68, S Pen incluido","cam":9.6,"camPor":"157 puntos en DXOMARK, zoom 5x","inalambrica":"Sí"},{"bateria":"4G: 6150 mAh 60 W · 5G: 6500 mAh 45 W","camara":"50 MP con OIS + tele 50 MP 3x + gran angular 8 MP · frontal 50 MP","curva":"Sí, curva","marca":"Tecno","memoria":"256 GB","modelo":"Camon 50 Pro","nombre":"Tecno Camon 50 Pro","pantalla":"6.78\" AMOLED 1.5K, 144 Hz","procesador":"Versión 4G: Helio G200 · versión 5G: Dimensity 7400 Ultimate","ram":"8 GB (la lista dice 16 porque suma la virtual)","ramReal":[8],"resistencia":"IP68/IP69K","red":"4G o 5G según versión","cam":7.6,"camPor":"teleobjetivo 3x y selfie de 50 MP","inalambrica":"No"},{"bateria":"6500 mAh, carga 45 W","marca":"Tecno","modelo":"Camon 50 Ultra","nombre":"Tecno Camon 50 Ultra","pantalla":"6.78\" AMOLED curva 1.5K, 144 Hz","procesador":"MediaTek Dimensity 7400 Ultimate","ram":"8 GB / 12 GB","ramReal":[8,12],"red":"5G","camara":"50 MP con OIS + tele 50 MP 3x + gran angular 8 MP · frontal 50 MP","memoria":"256 GB (sin microSD)","cam":8.6,"camPor":"146 puntos en DXOMARK, teleobjetivo 3x","inalambrica":"No","curva":"Sí, curva"},{"bateria":"5000 mAh, carga 15 W","camara":"13 MP · frontal 8 MP","curva":"No, plana","marca":"Tecno","memoria":"64 o 128 GB + microSD","modelo":"Go 03","nombre":"Tecno Spark Go 3","pantalla":"6.74\" HD+ LCD, 120 Hz","procesador":"Unisoc T7250","ram":"4 GB (la lista dice 8 porque suma la virtual)","ramReal":[4],"red":"4G","resistencia":"IP64, caídas de hasta 1.2 m","cam":2.8,"camPor":"13 MP","inalambrica":"No"},{"bateria":"7000 mAh, carga 18 W","marca":"Tecno","modelo":"Spark 50","nombre":"Tecno Spark 50 (4G)","pantalla":"6.78\" LCD HD+, 120 Hz","procesador":"MediaTek Helio G81","ram":"4 GB / 6 GB / 8 GB","ramReal":[4,6,8],"red":"4G","camara":"50 MP · frontal 8 MP","memoria":"256 GB + microSD","resistencia":"IP64","cam":4.1,"camPor":"50 MP","inalambrica":"No","curva":"No, plana"},{"bateria":"6500 mAh, carga 45 W","camara":"50 MP · frontal 8 MP","curva":"No, plana","marca":"Tecno","memoria":"128 o 256 GB + microSD","modelo":"Spark 50 5G","nombre":"Tecno Spark 50 5G","pantalla":"6.78\" HD+ LCD, 120 Hz","procesador":"MediaTek Dimensity 6400","ram":"4, 6 u 8 GB (8 GB en 256 GB)","ramReal":[4,6,8],"red":"5G","resistencia":"IP64","cam":4.2,"camPor":"50 MP","inalambrica":"No"},{"bateria":"7000 mAh, carga 33 W","marca":"Xiaomi","modelo":"15","nombre":"Redmi 15","pantalla":"6.9\" LCD FHD+, 144 Hz","procesador":"Snapdragon 685","ram":"6 GB / 8 GB","ramReal":[6,8],"red":"4G","camara":"50 MP + 2 MP · frontal 8 MP","memoria":"128 o 256 GB + microSD","cam":4.3,"camPor":"50 MP","inalambrica":"No","curva":"No, plana"},{"bateria":"6000 mAh, carga 33 W","marca":"Xiaomi","modelo":"15C","nombre":"Redmi 15C","pantalla":"6.9\" LCD HD+, 120 Hz","procesador":"MediaTek Helio G81 Ultra","ram":"4 GB / 6 GB / 8 GB","ramReal":[4,6,8],"red":"4G","camara":"50 MP · frontal 8 MP","memoria":"128 o 256 GB + microSD","cam":4.0,"camPor":"50 MP","inalambrica":"No","curva":"No, plana"},{"marca":"Xiaomi","modelo":"A5","nombre":"Redmi A5","procesador":"Unisoc T7250","ram":"3 GB / 4 GB","ramReal":[3,4],"red":"4G","pantalla":"6.88\" LCD HD+, 120 Hz","camara":"32 MP · frontal 8 MP","bateria":"5200 mAh, carga 15 W","memoria":"64 o 128 GB + microSD","cam":3.0,"camPor":"32 MP","inalambrica":"No","curva":"No, plana"},{"bateria":"5200 mAh, carga 15 W","marca":"Xiaomi","modelo":"A7","nombre":"Redmi A7","pantalla":"6.88\" LCD HD+, 120 Hz","procesador":"Unisoc T7250","ram":"3 GB / 4 GB","ramReal":[3,4],"red":"4G","camara":"13 MP · frontal 8 MP","memoria":"64 o 128 GB + microSD","cam":2.8,"camPor":"13 MP","inalambrica":"No","curva":"No, plana"},{"bateria":"6000 mAh, carga 15 W","marca":"Xiaomi","modelo":"A7 Pro","nombre":"Redmi A7 Pro","pantalla":"6.9\" LCD HD+, 120 Hz","procesador":"Unisoc T7250","ram":"4 GB","ramReal":[4],"red":"4G","camara":"13 MP · frontal 8 MP","memoria":"64 o 128 GB + microSD","cam":2.8,"camPor":"13 MP","inalambrica":"No","curva":"No, plana"},{"bateria":"6000 mAh, carga 33 W","marca":"Xiaomi","modelo":"Note 15","nombre":"Redmi Note 15","pantalla":"6.77\" AMOLED FHD+, 120 Hz","procesador":"MediaTek Helio G100 Ultra","ram":"6 GB / 8 GB","ramReal":[6,8],"red":"4G","camara":"108 MP + 2 MP · frontal 20 MP","memoria":"128, 256 o 512 GB + microSD","resistencia":"IP64","cam":5.2,"camPor":"108 MP","inalambrica":"No","curva":"Sí, curva"},{"bateria":"6500 mAh, carga 45 W","marca":"Xiaomi","modelo":"Note 15 Pro","nombre":"Redmi Note 15 Pro (4G)","pantalla":"6.77\" AMOLED, 120 Hz","procesador":"MediaTek Helio G200 Ultra","ram":"8 GB / 12 GB","ramReal":[8,12],"red":"4G","camara":"200 MP con OIS + gran angular 8 MP · frontal 32 MP","memoria":"256 o 512 GB","cam":6.4,"camPor":"200 MP con estabilizador","inalambrica":"No","curva":"Ligeramente curva"},{"marca":"Xiaomi","modelo":"Note 15 Pro 5G","nombre":"Redmi Note 15 Pro 5G","procesador":"MediaTek Dimensity 7400 Ultra","ram":"8 GB / 12 GB","ramReal":[8,12],"red":"5G","pantalla":"6.83\" AMOLED 1.5K, 120 Hz","camara":"200 MP con OIS + gran angular 8 MP · frontal 20 MP","bateria":"6580 mAh, carga 45 W","memoria":"256 o 512 GB (sin microSD)","cam":7.0,"camPor":"200 MP con estabilizador","inalambrica":"No","curva":"No, plana"},{"bateria":"6500 mAh, carga 100 W","marca":"Xiaomi","modelo":"Note 15 Pro 5G+","nombre":"Redmi Note 15 Pro+ 5G","pantalla":"6.83\" AMOLED curva 1.5K, 120 Hz","procesador":"Snapdragon 7s Gen 4","ram":"8 GB / 12 GB","ramReal":[8,12],"red":"5G","camara":"200 MP con OIS + gran angular 8 MP · frontal 32 MP","memoria":"256 o 512 GB (sin microSD)","resistencia":"IP68, Gorilla Glass Victus 2","cam":7.5,"camPor":"de las mejores de gama media según Notebookcheck","inalambrica":"No","curva":"Sí, curva"},{"bateria":"7700 mAh, carga 45 W","marca":"Xiaomi","modelo":"Note 17","nombre":"Redmi Note 17 (4G)","pantalla":"6.99\" AMOLED, 120 Hz","procesador":"Snapdragon 6s 4G Gen 2","ram":"4 GB / 6 GB","ramReal":[4,6],"red":"4G","camara":"50 MP · frontal 16 MP","memoria":"128 o 256 GB + microSD","cam":5.2,"camPor":"50 MP","inalambrica":"No","curva":"No, plana"},{"bateria":"8340 mAh, carga 67 W","marca":"Xiaomi","modelo":"Note 17 Pro 5G","nombre":"Redmi Note 17 Pro 5G","pantalla":"6.83\" AMOLED 1.5K, 120 Hz","procesador":"Snapdragon 6s Gen 4","ram":"6 / 8 GB","ramReal":[6,8],"red":"5G","camara":"50 MP con OIS + gran angular 8 MP · frontal 16 MP","memoria":"256 GB (sin microSD)","resistencia":"IP68/IP69K, Gorilla Glass Victus 2","cam":6.9,"camPor":"sensor con estabilizador","inalambrica":"No","curva":"No, plana"},{"marca":"Xiaomi","modelo":"Poco X7","nombre":"Poco X7","procesador":"MediaTek Dimensity 7300 Ultra","ram":"8 GB / 12 GB","ramReal":[8,12],"red":"5G","pantalla":"6.67\" AMOLED curva 1.5K, 120 Hz","curva":"Sí, curva","camara":"50 MP con OIS + gran angular 8 MP + 2 MP · frontal 20 MP","bateria":"5500 mAh, carga 45 W","memoria":"256 o 512 GB (sin microSD)","resistencia":"IP68","cam":6.3,"camPor":"50 MP con estabilizador","inalambrica":"No"},{"marca":"Xiaomi","modelo":"Poco X7 Pro","nombre":"Poco X7 Pro","procesador":"MediaTek Dimensity 8400 Ultra","ram":"8 GB / 12 GB","ramReal":[8,12],"red":"5G","pantalla":"6.67\" AMOLED 1.5K, 120 Hz","curva":"No, plana","camara":"50 MP con OIS + gran angular 8 MP · frontal 20 MP","bateria":"6000 mAh, carga 90 W","memoria":"512 GB (sin microSD)","resistencia":"IP68","cam":6.6,"camPor":"sensor Sony con estabilizador","inalambrica":"No"},{"bateria":"7500 mAh, carga 45 W","marca":"Xiaomi","modelo":"Redmi 17","nombre":"Redmi 17 (4G)","procesador":"MediaTek Helio G91 Ultra","ram":"4 GB / 6 GB","ramReal":[4,6],"red":"4G","pantalla":"6.9\" LCD HD+, 120 Hz","camara":"50 MP · frontal 8 MP","memoria":"128 o 256 GB + microSD","cam":4.3,"camPor":"50 MP","inalambrica":"No","curva":"No, plana"},{"bateria":"5000 mAh","marca":"ZTE","modelo":"A35e","nombre":"ZTE Blade A35e","pantalla":"6.52\" LCD HD+","procesador":"Unisoc SC9863A","ram":"2 GB","ramReal":[2],"red":"4G","camara":"8 MP","memoria":"64 GB + microSD","cam":2.0,"camPor":"8 MP","inalambrica":"No","curva":"No, plana"},{"bateria":"5000 mAh, carga 22.5 W","marca":"ZTE","modelo":"A56 Pro","nombre":"ZTE Blade A56 Pro","pantalla":"6.75\" LCD HD+, 90 Hz","procesador":"Unisoc T7250","ram":"4 GB / 6 GB","ramReal":[4,6],"red":"4G","camara":"50 MP · frontal 8 MP","memoria":"128 GB + microSD","resistencia":"IP54","cam":3.5,"camPor":"50 MP","inalambrica":"No","curva":"No, plana"},{"bateria":"5000 mAh, carga 33 W","marca":"ZTE","modelo":"Nubia Air","nombre":"ZTE nubia Air","pantalla":"6.78\" AMOLED, 120 Hz","procesador":"Unisoc T8300","ram":"8 GB","ramReal":[8],"red":"5G","camara":"50 MP + 2 MP · frontal 20 MP","memoria":"256 GB (sin microSD)","resistencia":"IP68/IP69K","cam":4.6,"camPor":"50 MP","inalambrica":"No","curva":"No, plana"},{"bateria":"5000 mAh, carga 22.5 W","marca":"ZTE","modelo":"V70","nombre":"ZTE Blade V70","pantalla":"6.7\" LCD HD+, 120 Hz","procesador":"Unisoc T616","ram":"8 GB","ramReal":[8],"red":"4G","camara":"108 MP · frontal 16 MP","memoria":"256 GB + microSD","cam":4.4,"camPor":"108 MP sin estabilizador","inalambrica":"No","curva":"No, plana"},{"bateria":"6000 mAh, carga 22.5 W","marca":"ZTE","modelo":"V80 Max","nombre":"ZTE Blade V80 Max","pantalla":"6.9\" LCD HD+, 120 Hz","procesador":"Unisoc T7250","ram":"8 GB","ramReal":[8],"red":"4G","camara":"50 MP · frontal 16 MP","memoria":"256 GB + microSD","resistencia":"IP64","cam":3.7,"camPor":"50 MP","inalambrica":"No","curva":"No, plana"},{"bateria":"5000 mAh, carga 22.5 W","marca":"ZTE","modelo":"V80 Pro","nombre":"ZTE Blade V80 Pro","pantalla":"6.75\" LCD, 120 Hz","procesador":"Unisoc T7280","ram":"8 GB","ramReal":[8],"red":"4G","camara":"108 MP · frontal 16 MP","memoria":"256 GB + microSD","resistencia":"IP64","cam":4.4,"camPor":"108 MP sin estabilizador","inalambrica":"No","curva":"No, plana"},{"marca":"Honor","modelo":"X6c","nombre":"Honor X6c","pantalla":"6.61\" LCD HD+, 120 Hz","procesador":"MediaTek Helio G81 Ultra","ram":"6 u 8 GB","ramReal":[6,8],"memoria":"128 o 256 GB + microSD","camara":"50 MP · frontal 5 MP","bateria":"5300 mAh, carga 35 W","red":"4G","resistencia":"IP64, caídas de hasta 1.5 m","cam":3.8,"camPor":"50 MP","inalambrica":"No","curva":"No, plana"},{"marca":"Infinix","modelo":"Note 60 5G","nombre":"Infinix Note 60 5G","pantalla":"6.78\" AMOLED 1.5K, 144 Hz","procesador":"MediaTek Dimensity 7400 Ultimate","ram":"8 GB","ramReal":[8],"memoria":"128 o 256 GB (sin microSD)","camara":"50 MP con OIS + gran angular 8 MP · frontal 13 MP","bateria":"6500 mAh, carga 45 W (inalámbrica 30 W)","red":"5G","cam":6.2,"camPor":"50 MP con estabilizador","inalambrica":"Sí, 30 W","curva":"No, plana"},{"marca":"Xiaomi","modelo":"Note 15 5G","nombre":"Redmi Note 15 5G","pantalla":"6.77\" AMOLED FHD+, 120 Hz","procesador":"Snapdragon 6 Gen 3","ram":"6, 8 o 12 GB","ramReal":[6,8,12],"memoria":"128, 256 o 512 GB + microSD","camara":"108 MP con OIS + gran angular 8 MP · frontal 20 MP","bateria":"5520 mAh, carga 45 W","red":"5G","resistencia":"IP66","cam":6.0,"camPor":"108 MP con estabilizador","inalambrica":"No","curva":"Sí, curva"},{"marca":"ENV","modelo":"17 Pro Max","nombre":"ENV 17 Pro Max","pantalla":"6.67\" LCD HD+ + pantalla trasera de 1.88\"","procesador":"Unisoc T615","ram":"6 GB (+10 GB virtual)","ramReal":[6],"memoria":"128 o 256 GB + microSD","camara":"50 MP","bateria":"5000 mAh, carga 18 W","red":"4G","resistencia":"IP64","cam":3.2,"camPor":"50 MP, marca de entrada","inalambrica":"No","curva":"No, plana"},{"marca":"ENV","modelo":"17 Pro","nombre":"ENV 17 Pro","pantalla":"6.74\" LCD HD+","procesador":"MediaTek Helio G36","ram":"4 GB (+8 GB virtual)","ramReal":[4],"memoria":"64 o 128 GB + microSD","camara":"13 MP · frontal 5 MP","bateria":"5000 mAh","red":"4G","cam":2.4,"camPor":"13 MP","inalambrica":"No","curva":"No, plana"},{"marca":"ENV","modelo":"18 Ultra","nombre":"ENV 18 Ultra","pantalla":"6.75\" LCD HD+ + pantalla trasera táctil de 1.75\"","procesador":"Octa-core (gama de entrada)","ram":"6 GB","ramReal":[6],"memoria":"256 GB + microSD","camara":"13 MP","bateria":"5160 mAh, carga 20 W","red":"4G","cam":2.6,"camPor":"13 MP","inalambrica":"No","curva":"No, plana"},{"marca":"ENV","modelo":"18 Ultra Gaming","nombre":"ENV 18 Ultra Gaming Edition","pantalla":"6.75\" LCD HD+ + pantalla trasera táctil de 1.75\"","procesador":"Octa-core (gama de entrada)","ram":"6 GB","ramReal":[6],"memoria":"128 GB + microSD","camara":"13 MP","bateria":"5160 mAh, carga 20 W","red":"4G","cam":2.6,"camPor":"13 MP","inalambrica":"No","curva":"No, plana"},{"marca":"ENV","modelo":"A18","nombre":"ENV A18","pantalla":"6.74\" LCD HD+, 120 Hz","procesador":"Unisoc T615","ram":"6 GB","ramReal":[6],"memoria":"256 GB + microSD","camara":"50 MP · frontal 16 MP","bateria":"5160 mAh","red":"4G","cam":3.2,"camPor":"50 MP, marca de entrada","inalambrica":"No","curva":"No, plana"},{"marca":"ENV","modelo":"A20","nombre":"ENV A20","pantalla":"6.75\" LCD HD+","procesador":"Octa-core (gama de entrada)","ram":"8 GB (+8 GB virtual)","ramReal":[8],"memoria":"256 GB","camara":"50 MP · frontal 16 MP","bateria":"5160 mAh, carga 10 W","red":"4G","cam":3.2,"camPor":"50 MP, marca de entrada","inalambrica":"No","curva":"No, plana"},{"marca":"ENV","modelo":"Neo 2","nombre":"ENV Neo 2","pantalla":"6.56\" LCD HD","procesador":"Octa-core (gama de entrada)","ram":"4 GB","ramReal":[4],"memoria":"64 GB + microSD","camara":"13 MP · frontal 5 MP","bateria":"4000 mAh","red":"4G","cam":2.2,"camPor":"13 MP","inalambrica":"No","curva":"No, plana"},{"marca":"ENV","modelo":"Neo Pro Max","nombre":"ENV Neo Pro Max","pantalla":"6.75\" LCD HD+","procesador":"ASR8662 octa-core (gama de entrada)","ram":"4 GB (+hasta 20 GB virtual)","ramReal":[4],"memoria":"128 o 256 GB","camara":"48–50 MP · frontal 16 MP","bateria":"5160 mAh","red":"4G","resistencia":"IP54","cam":3.1,"camPor":"48–50 MP, marca de entrada","inalambrica":"No","curva":"No, plana"},{"marca":"ENV","modelo":"Neo","nombre":"ENV Neo","pantalla":"6.56\" LCD HD","procesador":"Octa-core (gama de entrada)","ram":"2 o 4 GB (+4 GB virtual en la de 4)","ramReal":[2,4],"memoria":"64 o 128 GB + microSD","camara":"13 MP · frontal 5 MP","bateria":"4000 mAh","red":"4G","cam":2.2,"camPor":"13 MP","inalambrica":"No","curva":"No, plana"},{"marca":"ENV","modelo":"Note 16","nombre":"ENV Note 16","pantalla":"6.88\" LCD HD+","procesador":"Octa-core (gama de entrada)","ram":"4 GB (+4 GB virtual)","ramReal":[4],"memoria":"128 GB + microSD","camara":"13 MP · frontal 8 MP","bateria":"5160 mAh","red":"4G","cam":2.5,"camPor":"13 MP","inalambrica":"No","curva":"No, plana"},{"marca":"ENV","modelo":"Note 20","nombre":"ENV Note 20","pantalla":"6.79\" LCD HD+","procesador":"Octa-core 2.0 GHz (Helio G81 según algunas tiendas)","ram":"4 u 8 GB (+RAM virtual)","ramReal":[4,8],"memoria":"128 o 256 GB","camara":"50 MP · frontal 8 MP","bateria":"5000 mAh, carga 18 W","red":"4G","cam":3.2,"camPor":"50 MP, marca de entrada","inalambrica":"No","curva":"No, plana"},{"marca":"ENV","modelo":"Note X","nombre":"ENV Note X","pantalla":"6.79\" LCD HD+","procesador":"Octa-core (gama de entrada)","ram":"4 GB (+4 GB virtual)","ramReal":[4],"memoria":"128 GB + microSD","camara":"13 MP · frontal 5 MP","bateria":"5000 mAh, carga 10 W","red":"4G","cam":2.4,"camPor":"13 MP","inalambrica":"No","curva":"No, plana"},{"marca":"ENV","modelo":"Spartan GT99","nombre":"ENV Spartan GT99","pantalla":"6.78\" LCD FHD+","procesador":"Octa-core 2.2 GHz","ram":"8 GB (+12 GB virtual)","ramReal":[8],"memoria":"256 GB","camara":"64 MP + macro 2 MP · frontal 16 MP","bateria":"5000 mAh","red":"4G","cam":3.4,"camPor":"64 MP, marca de entrada","inalambrica":"No","curva":"No, plana"}]}</script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const DEF = {e:16, eLo:10, eHi:21, min:60, k3:11.99, b3:0.86, k6:7.2, b6:1.51, k9:5.72, b9:0.95};
+const CAMPOS = Object.keys(DEF);
+const campo = c => c === 'e' ? 'fE' : c === 'min' ? 'fM' : c;
+const SEM = {3:13, 6:26, 9:39};
+const st = {tiendas:{}, todas:{}, actual:null, f:{...DEF}, fPunto:{rotonda:{...DEF}, sanmarino:null}, punto:'rotonda', avisado:false, admin:false, lpVistos:[], plazo:'6', uso:new Set(), giro:0};
+// puntos de venta: San Marino usa solo Advance (mismos precios) y sus propios porcentajes de entrada/cuota
+const PUNTOS = {rotonda: 'La Rotonda', sanmarino: 'San Marino'};
+const deEstePunto = (id, t) => st.punto === 'sanmarino' ? (id === 'advance' || t.punto === 'sanmarino') : (!t.punto || t.punto === 'rotonda');
+const docFactores = () => st.punto === 'sanmarino' ? 'ajustes/factores-sanmarino' : 'ajustes/factores';
+function aplicarPunto(){
+  st.tiendas = Object.fromEntries(Object.entries(st.todas).filter(([id, t]) => deEstePunto(id, t)));
+  st.f = {...(st.fPunto[st.punto] || st.fPunto.rotonda)};   // si San Marino aún no tiene sus valores, usa los de La Rotonda
+  if (typeof pintarAjustes === 'function') pintarAjustes();
+  if (typeof pintarTiendas === 'function') pintarTiendas();
+}
+// mínimo de RAM y almacenamiento (GB) por uso; con varios usos se toma el mayor
+const ECON = 250;  // tope de "Económicos" cuando se marca solo
+const ALTO = 350;
+const riesgo = q => /^env/i.test(q.marca);   // ENV: se sugiere al final
+// confianza de marca: todas buenas menos ENV (la RAM de las listas a veces suma la virtual, por eso no se usa para ordenar)
+const CONFIANZA = {samsung:3, motorola:3, xiaomi:3, honor:3, infinix:3, tecno:3, zte:3, env:0};
+const conf = q => CONFIANZA[String(q.marca).toLowerCase()] ?? 1;
+// intercala marcas (respetando el orden) para que no salga siempre la misma
+const variar = (arr, marca) => {
+  const grupos = new Map(); arr.forEach(x => { const k = marca(x); if (!grupos.has(k)) grupos.set(k, []); grupos.get(k).push(x); });
+  const out = []; const colas = [...grupos.values()];
+  while (colas.some(c => c.length)) colas.forEach(c => c.length && out.push(c.shift()));
+  return out;
+};
+// potencia aproximada del procesador (miles de puntos AnTuTu, redondeado); 0 si no hay ficha o no se conoce
+const POT = [[/sc9863/i,120],[/t60[56]\b|t7200/i,240],[/g81/i,260],[/t7250|t615/i,280],[/t616|t7255|t7280/i,300],[/g91/i,300],[/snapdragon 68[05]|6s 4g gen 2/i,330],
+  [/g99|g100/i,420],[/dimensity 63/i,420],[/exynos 1330/i,430],[/exynos 1280|t8300|dimensity 64|dimensity 7060|6s gen 3/i,450],[/g200/i,480],[/exynos 1380|dimensity 7025/i,550],[/6 gen 3/i,600],[/dimensity 7300/i,700],
+  [/6 gen 1|6s gen 4/i,620],[/exynos 1480/i,700],[/dimensity 7[14]00/i,750],[/7s gen 3|6 gen 4/i,800],[/exynos 1580/i,850],[/7 gen 3/i,900],[/7s gen 4|exynos 1680/i,1000],[/7 gen 4/i,1100],[/dimensity 8350/i,1400],[/dimensity 8400/i,1500],[/8 gen 3/i,1700],[/8 elite(?! gen 5)/i,2000],[/8 elite gen 5/i,2400]].concat([[/helio g36/i,150],[/asr8662/i,110]]);
+const potencia = q => { const t = (fichaDe(q) || {}).procesador || '', v = POT.filter(([re]) => re.test(t)).map(([, n]) => n); return v.length ? Math.min(...v) : 0; };   // si dice dos versiones, la más baja
+const camDe = q => (fichaDe(q) || {}).cam || 0;   // nota de cámara 0-10 según reseñas   // si dice dos versiones, la más baja
+const nivel = q => Math.floor(potencia(q) / 100);
+const valor = (a,b) => conf(b) - conf(a) || (st.uso && st.uso.has('juegos') ? nivel(b) - nivel(a) : 0) || (st.uso && st.uso.has('fotos') ? Math.round(camDe(b) - camDe(a)) : 0) || Math.min(b.alm, 256) - Math.min(a.alm, 256) || b.precio - a.precio;   // para juegos manda el procesador   // marca confiable, 256 GB o más, y el mejor equipo dentro del presupuesto  // desde este precio se recuerda lo del cupo
+const USOS = {economico:{ram:0, alm:0}, basico:{ram:0, alm:0, txt:'redes'}, estudios:{ram:6, alm:256, txt:'clases virtuales y documentos'}, fotos:{ram:0, alm:256, txt:'fotos y videos'}, juegos:{ram:8, alm:256, txt:'juegos'}};
+const requisito = () => [...st.uso].reduce((r, u) => ({ram: Math.max(r.ram, USOS[u].ram), alm: Math.max(r.alm, USOS[u].alm)}), {ram:0, alm:0});
+let db = null, sample = null;
+
+const usd = n => '$' + n.toFixed(2);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const slug = s => s.toLowerCase().normalize('NFD').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'') || 'tienda';
+const msg = t => { $('msg').textContent = t; };
+
+// ---------- Diálogo propio (alert/prompt no funcionan aquí) ----------
+function ask(texto, conCampo){
+  return new Promise(res => {
+    $('dlgTxt').textContent = texto;
+    const multi = conCampo === 'multi', campo = multi ? $('dlgTa') : $('dlgIn');
+    $('dlgIn').hidden = !conCampo || multi; $('dlgTa').hidden = !multi; $('dlgIn').value = $('dlgTa').value = '';
+    $('dlgNo').hidden = false; $('dlgSi').textContent = 'Aceptar';
+    $('dlg').hidden = false;
+    (conCampo ? campo : $('dlgSi')).focus();
+    const fin = v => { $('dlg').hidden = true; $('dlgSi').onclick = $('dlgNo').onclick = null; res(v); };
+    $('dlgSi').onclick = () => fin(conCampo ? campo.value.trim() : true);
+    $('dlgNo').onclick = () => fin(null);
+  });
+}
+
+// aviso con un solo botón OK
+const AVISO = 'Recuerda comunicarle al cliente que estos valores son aproximados. Los valores exactos se los das cuando presente su cédula.';
+function aviso(texto){
+  return new Promise(res => {
+    $('dlgTxt').textContent = texto;
+    $('dlgIn').hidden = true; if ($('dlgTa')) $('dlgTa').hidden = true;
+    $('dlgNo').hidden = true; $('dlgSi').textContent = 'OK';
+    $('dlg').hidden = false; $('dlgSi').focus();
+    $('dlgSi').onclick = () => { $('dlg').hidden = true; $('dlgNo').hidden = false; $('dlgSi').textContent = 'Aceptar'; $('dlgSi').onclick = null; res(true); };
+  });
+}
+// al cotizar: sale una vez cada vez que se abre la página, cuando dejas de escribir y ya hay resultados
+let avisoT = null;
+function avisoCotizacion(){
+  if (st.avisado) return;
+  clearTimeout(avisoT);
+  avisoT = setTimeout(() => {
+    const hay = st.vistos && st.vistos.length && ($('eq').value.trim() || $('precio').value || $('cuota').value || $('entrada').value || st.uso.size);
+    if (!hay || st.avisado || !$('dlg').hidden || $('tab-cotizar').hidden) return;
+    st.avisado = true; aviso(AVISO);
+  }, 1500);
+}
+
+// ---------- Cálculo ----------
+function oferta(q, E, C, pl = st.plazo){
+  const f = st.f, k = f['k' + pl] / 100, b = f['b' + pl];
+  const eMax = Math.max(q.precio - f.min, 0);
+  const cuota = en => (q.precio - en) * k + b;
+  const tot = (en, cu) => en + cu * SEM[pl];
+  const pct = x => Math.min(q.precio * x / 100, eMax);
+  if (E) {                                                // el cliente dijo cuánto tiene; la mínima igual es un rango (depende del buró)
+    const lo = pct(f.eLo), hi = pct(f.eHi), en = Math.min(Math.max(E, lo), eMax), cu = cuota(en);   // nunca por debajo de la mínima posible
+    if (C && cu > C) return null;
+    return {precio: q.precio, en, cu, tot: tot(en, cu), enTxt: usd(en), enLo: lo, enHi: hi, corto: en < lo};
+  }
+  // sin entrada: aproximado entre buen buró y buró bajo; filtra con la entrada típica
+  const lo = pct(f.eLo), hi = pct(f.eHi), en = pct(f.e);
+  const cu = cuota(en);
+  if (C && cu > C) return null;
+  return {precio: q.precio, en, cu, tot: tot(en, cu), enTxt: `${usd(lo)}–${usd(hi)}`, enLo: lo, enHi: hi, cuLo: cuota(hi), cuHi: cuota(lo)};
+}
+
+function cotizar(P, E){
+  if (!P || P <= st.f.min) { $('cot').hidden = true; return; }
+  const ofs = ['3','6','9'].map(pl => [pl, oferta({precio: P}, E, 0, pl)]);
+  if (!ofs[0][1]) { $('cot').hidden = true; return; }
+  const o = ofs[0][1];
+  $('cot').hidden = false;
+  $('aviso').hidden = P <= ALTO;
+  $('cotT').textContent = `Celular de ${usd(P)}`;
+  $('cotE').textContent = E ? `Entrada aprox. ${usd(o.enLo)} a ${usd(o.enHi)} según buró.` : `Entrada aprox. ${o.enTxt} según buró. Cuotas calculadas con entrada típica de ${usd(o.en)}. Con buró bajo el sistema puede ofrecer solo 3 y 6 meses.`;
+  $('cotB').innerHTML = ofs.map(([pl, x]) => `<tr><td>${pl} meses</td><td>${usd(x.cu)}</td><td>${usd(x.tot)}</td></tr>`).join('');
+}
+
+// celular buscado por nombre: su cotización en cada tienda, sin bajar a buscarlo en la lista
+function pintarElegido(E, valores, copiar){
+  const txt = $('eq').value.trim(), box = $('elegido');
+  if (!txt) { box.innerHTML = ''; return; }
+  const r = buscarEq(equiposUnicos(), txt);
+  if (!r.q) { box.innerHTML = sugerir('eq', r.ops); return; }
+  const k = q => [canon(q.marca, q.modelo), ramReal(q), q.alm].join('|'), key = k(r.q);
+  const ofertas = Object.values(st.tiendas).flatMap(t => t.equipos.filter(q => k(q) === key).map(q => {
+    const o = oferta(q, E, 0); return o && {...q, ...o, key, tienda: t.nombre};
+  })).filter(Boolean).sort((a, b) => a.precio - b.precio);
+  if (!ofertas.length) { box.innerHTML = '<p class="mut">Con esa entrada no sale; prueba con otra.</p>'; return; }
+  const q0 = ofertas[0];
+  box.innerHTML = `<div><span>Celular buscado</span><b style="font-size:18px;display:block">${esc(q0.marca)} ${esc(q0.modelo)}</b>${ramReal(q0)} GB de RAM + ${q0.alm} GB${riesgo(q0) ? '<div class="riesgo">Bajo tu propio riesgo</div>' : ''}` +
+    ofertas.map((q, i) => `<div class="eq"><div class="l1"><span style="display:inline;font-size:15px;color:var(--ink)">${esc(q.tienda)}${ofertas.length > 1 && i === 0 ? '<span class="tag">más barato</span>' : ''}</span><b>${usd(q.precio)}</b></div>${valores(q)}${copiar(q)}</div>`).join('') + '</div>';
+}
+function calcular(){
+  const E = parseFloat($('entrada').value) || 0, C = parseFloat($('cuota').value) || 0, P = parseFloat($('precio').value) || 0;
+  const ids = Object.keys(st.tiendas);
+  cotizar(P, E);
+  st.vistos = [];                                          // equipos que se pueden copiar, por índice
+  const copiar = q => { st.vistos.push(q); const i = st.vistos.length - 1;
+    return `<div class="cp"><button data-cp="wa" data-i="${i}">Copiar WhatsApp</button><button data-cp="redes" data-i="${i}">Copiar redes</button></div>`; };
+  const valores = q => {
+    const c = ['3','6','9'].map(pl => [pl, oferta(q, E, 0, pl)]), o = c[0][1];
+    const ent = E ? `Entrada aprox. <b>${usd(o.enLo)} a ${usd(o.enHi)}</b> <span class="mut">según buró</span>` : `Entrada <b>${usd(o.enLo)} a ${usd(o.enHi)}</b> <span class="mut">según buró</span>`;
+    return `<div class="ent">${ent}</div><div class="v">${c.map(([pl, x]) =>
+      `<div class="${pl === st.plazo ? 'on' : ''}"><span>${pl} meses</span>${usd(x.cu)}${E || usd(x.cuLo) === usd(x.cuHi) ? '' : `<small>${usd(x.cuLo)} a ${usd(x.cuHi)}</small>`}</div>`).join('')}</div>`;
+  };
+  pintarElegido(E, valores, copiar);
+  const vacio = () => { $('sug').hidden = true; $('lista').innerHTML = $('dest').innerHTML = $('reco').textContent = ''; };
+  if ((!E && !C && !P && !st.uso.size && !$('marca').value) || !ids.length) return vacio();
+
+  const req = requisito();
+  const econ = st.uso.has('economico'), soloEcon = econ && st.uso.size === 1;
+  const M = $('marca').value;
+  const pasaUso = q => q.precio <= (P || ALTO) && (!M || q.marca === M) && (!soloEcon || q.precio <= ECON) && ramReal(q) >= req.ram && q.alm >= req.alm;
+  const clave = q => [canon(q.marca, q.modelo), ramReal(q), q.alm].join('|');   // RAM real: "16+256" en una tienda y "8+256" en otra son el mismo equipo
+
+  // equipos que le alcanzan, por tienda
+  const tiendas = ids.map(id => ({
+    nombre: st.tiendas[id].nombre,
+    eq: st.tiendas[id].equipos.filter(pasaUso)
+      .map(q => { const o = oferta(q, E, C); return o && {...q, ...o, key: clave(q)}; })
+      .filter(Boolean).sort((a,b) => econ ? a.precio - b.precio : b.precio - a.precio)
+  })).filter(t => t.eq.length);
+  if (!tiendas.length) { vacio(); $('sug').hidden = false; $('lista').innerHTML = '<li>Ningún equipo entra en ese presupuesto. Prueba con un plazo más largo o más entrada.</li>'; return; }
+
+  // en qué tienda sale más barato cada modelo (solo si está en más de una)
+  const mejor = new Map(), veces = new Map();
+  tiendas.forEach(t => t.eq.forEach(q => {
+    veces.set(q.key, (veces.get(q.key) || 0) + 1);
+    if (!mejor.has(q.key) || q.tot < mejor.get(q.key).tot) mejor.set(q.key, {tot: q.tot, tienda: t.nombre});
+  }));
+  tiendas.forEach(t => { t.gana = t.eq.filter(q => veces.get(q.key) > 1 && mejor.get(q.key).tienda === t.nombre).length; });
+  tiendas.sort((a,b) => b.gana - a.gana || b.eq.length - a.eq.length);
+
+  const top = tiendas[0];
+  $('sug').hidden = false;
+  // destacados: el mejor equipo que le alcanza y el más económico, entre todas las tiendas
+  const todos = tiendas.flatMap(t => t.eq.map(q => ({...q, tienda: t.nombre})));
+  const seguros = todos.filter(q => !riesgo(q)).length ? todos.filter(q => !riesgo(q)) : todos;   // ENV solo si no hay otra cosa
+  const techo = P || ALTO, enRango = seguros.filter(q => q.precio <= techo);
+  const base = enRango.length ? enRango : seguros;
+  const ranking = variar([...base].sort(valor), q => q.marca);
+  const lider = ranking[st.giro % Math.min(3, ranking.length)];   // rota entre los 3 mejores, de marcas distintas
+  const caro = seguros.filter(q => q.key === lider.key).reduce((a,q) => q.tot < a.tot ? q : a);   // el mejor equipo, en la tienda más barata
+  // bueno y barato: entre los 4 más baratos, el de mejor valor (que no sea el recomendado)
+  const baratos = [...base].filter(q => q.key !== lider.key && !riesgo(q)).sort((a,b) => a.precio - b.precio).slice(0, 4).sort((a,b) => Math.min(b.alm, 256) - Math.min(a.alm, 256) || a.precio - b.precio);
+  // para juegos, el más barato que tenga un procesador decente (de nivel Helio G99 para arriba)
+  const jugable = st.uso.has('juegos') ? [...base].filter(q => q.key !== lider.key && !riesgo(q) && nivel(q) >= 4).sort((a,b) => a.precio - b.precio)[0] : null;
+  const barato = jugable || baratos[0] || lider;
+  const tarjeta = (t, q) => `<div><span>${t}</span><b>${esc(q.marca)} ${esc(q.modelo)} · ${usd(q.precio)}</b>${ramReal(q)} GB + ${q.alm} GB · ${esc(q.tienda)}${valores(q)}${copiar(q)}</div>`;
+  st.todos = todos;                                        // para buscar alternativas en WhatsApp
+  $('dest').innerHTML = tarjeta('Recomendado', caro) + (barato !== caro ? tarjeta('Opción más económica', barato) : '');
+  $('reco').textContent = tiendas.length > 1 && top.gana
+    ? `Mejor opción: ${top.nombre}. Sale más barato en ${top.gana} de los modelos que también tienen las otras tiendas.`
+    : tiendas.length > 1 ? `Mejor opción: ${top.nombre}, tiene más modelos para lo que busca.` : '';
+
+  // un mismo celular en varias tiendas va junto: una fila por tienda, la más barata primero
+  const modelos = new Map();
+  todos.forEach(q => {
+    if (!modelos.has(q.key)) modelos.set(q.key, {q, ofertas: []});
+    modelos.get(q.key).ofertas.push(q);
+  });
+  const lista = [...modelos.values()].filter(m => m.q.key !== caro.key && m.q.key !== barato.key);   // sin repetir los destacados
+  lista.forEach(m => m.ofertas.sort((a,b) => a.tot - b.tot));
+  const fuera = m => m.ofertas[0].precio > techo;   // primero lo que entra en el presupuesto (o hasta $350)
+  lista.sort((a,b) => riesgo(a.q) - riesgo(b.q) || fuera(a) - fuera(b) ||
+    (econ || fuera(a) ? a.ofertas[0].precio - b.ofertas[0].precio : valor(a.ofertas[0], b.ofertas[0])));
+  const ordenada = variar(lista.filter(m => !riesgo(m.q)), m => m.q.marca).concat(lista.filter(m => riesgo(m.q)));
+  lista.splice(0, lista.length, ...ordenada);
+
+  const fila = (o, i, n) => `<div class="eq">
+      <div class="l1"><span>${esc(o.tienda)}${n > 1 && i === 0 ? '<span class="tag">más barato</span>' : ''}</span><b>${usd(o.precio)}</b></div>
+      ${valores(o)}${copiar(o)}
+    </div>`;
+  const tarjetaModelo = (m, i) => `<li class="${i < 3 ? 'top' : ''}">
+      <div class="cab"><b>${esc(m.q.marca)} ${esc(m.q.modelo)}</b><span class="mut">${ramReal(m.q)} GB + ${m.q.alm} GB</span></div>
+      ${riesgo(m.q) ? '<div class="riesgo">Sugerencia final: bajo tu propio riesgo (marca con más fallas).</div>' : ''}
+      ${m.ofertas.map((o, j) => fila(o, j, m.ofertas.length)).join('')}
+    </li>`;
+
+  const VIS = 5;
+  const vis = lista.slice(0, VIS), mas = lista.slice(VIS);
+  $('lista').innerHTML = vis.map(tarjetaModelo).join('') +
+    (mas.length ? `<li style="border:0;padding:0"><details><summary>¿Quieres ver más opciones recomendadas? (${mas.length})</summary><ul style="list-style:none;padding:0;margin:0;display:grid;gap:10px">${mas.map((m, i) => tarjetaModelo(m, i + VIS)).join('')}</ul></details></li>` : '');
+}
+
+const PARA = {estudios:'para tus estudios', juegos:'para tus juegos', fotos:'para tus fotos y videos', basico:'para redes y llamadas', economico:'que cuida tu bolsillo'};
+const paraQue = () => { const u = ['estudios','juegos','fotos','basico','economico'].find(x => st.uso.has(x)); return u ? ' ' + PARA[u] : ''; };
+
+function bloque(q, conMarca){
+  const E = parseFloat($('entrada').value) || 0, o = oferta(q, E, 0, st.plazo);
+  const ent = `${usd(o.enLo)} a ${usd(o.enHi)}`;   // siempre el rango: la entrada exacta la da la evaluación
+  const cuotas = ['3','6','9'].map(pl => `• ${pl} meses: ${usd(oferta(q, E, 0, pl).cu)}`).join('\n');   // una línea por plazo: en Messenger no se descuadra
+  const marca = conMarca && conf(q) >= 3 ? '\n👍 Marca reconocida: buena calidad por lo que pagas.' : '';
+  return `📱 ${q.marca} ${q.modelo} (${ramReal(q)} GB + ${q.alm} GB)\n💵 Entrada ${ent}\n📆 Cuotas semanales:\n${cuotas}${marca}`;
+}
+const BARRERAS = '✅ Celulares financiados solo con tu cédula: sin tarjeta de crédito, sin cuenta bancaria y sin garante.';
+const LETRA = 'Valores aproximados; el valor final depende de tu evaluación.';
+
+// redes: solo el modelo que preguntaron, y una pregunta para seguir la conversación
+const textoRedes = q => `Hola 👋 Te paso la cotización:\n\n${bloque(q, true)}\n\n${BARRERAS}\n\nTengo más modelos: ¿lo buscas para trabajo, estudios o juegos? Así te recomiendo el que más te conviene 😊\n\n${LETRA}`;
+
+// WhatsApp: el modelo y una alternativa (la de mejor valor entre las más baratas)
+function textoWhatsApp(q){
+  const otros = (st.todos || []).filter(x => x.key !== q.key && (riesgo(q) || !riesgo(x)));
+  const masBarato = otros.filter(x => x.precio < q.precio).sort(valor)[0];
+  const mejor = otros.filter(x => x.precio > q.precio).sort((a,b) => a.precio - b.precio)[0];   // si ya es el más barato, el siguiente
+  const extra = masBarato ? `\n\n💡 Si quieres cuidar más el bolsillo:\n${bloque(masBarato)}`
+              : mejor ? `\n\n💡 Si quieres algo un poco mejor:\n${bloque(mejor)}` : '';
+  return `Hola [nombre] 👋 Gracias por pasar por el local. Te dejo el equipo que vimos${paraQue()}:\n\n${bloque(q, true)}${extra}\n\n${BARRERAS}\n\n¿Te lo revisamos con tu cédula? Son pocos minutos y sales sabiendo tu cuota exacta.\n\n${LETRA}`;
+}
+
+// ---------- Tiendas ----------
+function llenarMarcas(){
+  const sel = $('marca'), actual = sel.value;
+  const marcas = [...new Set(Object.values(st.tiendas).flatMap(t => t.equipos.map(q => q.marca)))].sort();
+  sel.innerHTML = '<option value="">Cualquier marca</option>' + marcas.map(m => `<option value="${esc(m)}">${esc(m)}</option>`).join('');
+  sel.value = marcas.includes(actual) ? actual : '';
+}
+
+// ---------- Fichas ----------
+st.fichas = {};
+// nombre canónico: ignora mayúsculas, espacios, guiones y palabras de relleno, para que "Redmi 15C" y "15C" sean el mismo
+// ("5G" se respeta: el Spark 50 y el Spark 50 5G son teléfonos distintos)
+const canon = (marca, modelo) => {
+  const m = String(marca).toLowerCase().replace('redmi', 'xiaomi');
+  const mo = String(modelo).toLowerCase().replace(/\b(redmi|galaxy|moto|motorola|honor|xiaomi|samsung|tecno|infinix|zte|celular|smartphone|dual sim)\b/g, '').replace(/[^a-z0-9+]/g, '');
+  return m.trim() + '|' + mo;
+};
+const claveFicha = canon;
+const fichaDe = q => st.fichas[claveFicha(q.marca, q.modelo)];
+const ramReal = q => { const r = (fichaDe(q) || {}).ramReal; if (!r) return q.ram; if (r.includes(q.ram)) return q.ram; if (r.includes(q.ram / 2)) return q.ram / 2; const menores = r.filter(x => x <= q.ram); return menores.length ? Math.max(...menores) : r[0]; };   // la lista a veces suma la RAM virtual
+const CAMPOS_FICHA = [['pantalla','Pantalla'],['curva','Pantalla curva'],['procesador','Procesador'],['ram','RAM real'],['memoria','Memoria'],['camara','Cámara'],['bateria','Batería'],['inalambrica','Carga inalámbrica'],['red','Red'],['resistencia','Resistencia']];
+function pintarFichas(){
+  const txt = $('fBuscar').value.trim().toLowerCase();
+  const lista = Object.values(st.fichas).filter(f => !txt || f.nombre.toLowerCase().includes(txt)).sort((a,b) => a.nombre.localeCompare(b.nombre));
+  st.fichasVistas = lista.slice(0, txt ? 20 : 8);
+  $('fRes').innerHTML = lista.length ? st.fichasVistas.map((f, i) => `<div class="ficha"><div class="fh"><b>${esc(f.nombre)}</b><span style="display:flex;gap:6px"><button data-ficha="${i}" data-fmt="wa">Copiar WhatsApp</button><button data-ficha="${i}" data-fmt="ms">Copiar Messenger</button></span></div><dl>${CAMPOS_FICHA.filter(([k]) => f[k]).map(([k, l]) => `<dt>${l}</dt><dd>${esc(f[k])}</dd>`).join('')}</dl></div>`).join('')
+    : `<p class="mut">${txt ? 'Todavía no tengo la ficha de ese modelo.' : 'Cargando fichas…'}</p>`;
+}
+
+// texto para WhatsApp: negritas con *, una línea por dato, sin notas internas
+const ICONOS = {pantalla:'🖥️', procesador:'⚙️', ram:'🧠', memoria:'💾', camara:'📸', bateria:'🔋', red:'📶', resistencia:'💧'};
+// WhatsApp: negritas con asteriscos. Messenger/Instagram no las entienden: título en mayúsculas y una línea en blanco entre datos para que no se amontonen
+function textoFicha(f, fmt = 'wa'){
+  const limpio = t => String(t).replace(/\s*\((la lista|\+)[^)]*\)/gi, '').trim();
+  const curva = f.curva && /^s[ií]/i.test(f.curva) ? ' (curva)' : '';
+  const ms = fmt === 'ms', b = x => ms ? x : `*${x}*`;
+  const lineas = CAMPOS_FICHA.filter(([k]) => k !== 'curva' && f[k] && !(k === 'inalambrica' && /^no/i.test(f[k])))
+    .map(([k, l]) => `${ICONOS[k]} ${b((l === 'RAM real' ? 'RAM' : l) + ':')} ${limpio(f[k])}${k === 'pantalla' ? curva : ''}`);
+  return ms ? `📱 ${f.nombre.toUpperCase()}\n\n${lineas.join('\n\n')}` : `📱 *${f.nombre}*\n\n${lineas.join('\n')}`;
+}
+$('fRes').addEventListener('click', async ev => {
+  const b = ev.target.closest('[data-ficha]'); if (!b) return;
+  const f = st.fichasVistas[+b.dataset.ficha]; if (!f) return;
+  const t = textoFicha(f, b.dataset.fmt), antes = b.textContent;
+  try { await navigator.clipboard.writeText(t); b.textContent = 'Copiado ✓'; setTimeout(() => { b.textContent = antes; }, 1500); } catch { await ask(t); }
+});
+
+// ---------- Comparar ----------
+const nombreEq = q => `${q.marca} ${q.modelo} ${ramReal(q)}+${q.alm}`;
+function equiposUnicos(){
+  const m = new Map();
+  for (const t of Object.values(st.tiendas)) for (const q of t.equipos) {
+    const k = nombreEq(q), o = m.get(k);
+    if (!o || q.precio < o.precio) m.set(k, {...q, tienda: t.nombre});
+  }
+  return m;
+}
+function pintarListaComparar(){ $('cLista').innerHTML = [...equiposUnicos().keys()].sort().map(k => `<option value="${esc(k)}">`).join(''); }
+const num = (t, re) => { const m = String(t || '').match(re); return m ? parseFloat(m[1]) : 0; };
+function puntos(q){
+  const f = fichaDe(q) || {}, pan = f.pantalla || '';
+  const amoled = /amoled|oled/i.test(pan), hz = num(pan, /(\d+)\s*Hz/i);
+  const res = /1\.5K|1\.2K|QHD|2K/i.test(pan) ? 10 : /FHD/i.test(pan) || amoled ? 5 : 0;
+  const ip = /IP6[89]/i.test(f.resistencia || '') ? 2 : /IP6[5-7]/i.test(f.resistencia || '') ? 1 : /IP[56]4/i.test(f.resistencia || '') ? 0.5 : 0;
+  return {pot: potencia(q), cam: f.cam || 0, ram: ramReal(q), alm: q.alm,
+    pan: pan ? (amoled ? 50 : 0) + (hz >= 144 ? 25 : hz >= 120 ? 20 : hz >= 90 ? 10 : 0) + res : 0, amoled, hz, res: /1\.5K|1\.2K|QHD|2K/i.test(pan) ? 10 : /FHD/i.test(pan) ? 5 : amoled ? 7.5 : 0,
+    bat: num(f.bateria, /(\d{4})\s*mAh/i), carga: num(f.bateria, /(\d+(?:\.\d+)?)\s*W/i),
+    g5: /5G/.test((f.red || '') + q.modelo) ? 1 : 0, inal: /^s[ií]/i.test(f.inalambrica || '') ? 1 : 0, ip, ficha: !!fichaDe(q)};
+}
+// busca el equipo aunque no esté escrito exacto (espacios, mayúsculas, tildes o solo parte del nombre)
+const normC = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+function buscarEq(eqs, texto){
+  const t = normC(texto); if (!t) return {q: null, ops: []};
+  const claves = [...eqs.keys()], exacta = claves.find(k => normC(k) === t);
+  if (exacta) return {q: eqs.get(exacta), ops: []};
+  const sin0 = x => x.replace(/\b0+(\d)/g, '$1');   // "Go 03" = "Go 3"
+  const apodo = n => /\btecno go\b/.test(n) ? n + ' spark' : n;   // el Tecno Go 03 la gente lo busca como "Spark Go 3"
+  const buscar = pal => claves.filter(k => { const n = apodo(sin0(normC(k))); return pal.every(w => n.includes(w)); }).sort();
+  let pal = sin0(t).split(' '), ops = buscar(pal);
+  if (!ops.length) ops = buscar(pal.filter(w => !['galaxy','moto','redmi','celular'].includes(w)));   // como lo dice la gente: "Spark Go 3" es el "Tecno Go 03"
+  return ops.length === 1 ? {q: eqs.get(ops[0]), ops: []} : {q: null, ops};
+}
+function sugerir(id, ops){
+  if (!ops.length) return `<p class="mut">No encuentro "${esc($(id).value.trim())}" en las listas de precios.</p>`;
+  return `<p class="mut" style="margin-bottom:6px">¿Cuál de estos?</p><div class="chips">${ops.slice(0, 6).map(k => `<button type="button" class="cOp" data-in="${id}" data-v="${esc(k)}">${esc(k)}</button>`).join('')}</div>`;
+}
+function pintarComparar(){
+  const eqs = equiposUnicos(), ra = buscarEq(eqs, $('cA').value), rb = buscarEq(eqs, $('cB').value), a = ra.q, b = rb.q;
+  if (!a || !b) {
+    const aviso = [['cA', ra], ['cB', rb]].filter(([id, r]) => !r.q && $(id).value.trim()).map(([id, r]) => sugerir(id, r.ops)).join('');
+    $('cTabla').innerHTML = '';
+    $('cVer').innerHTML = aviso || (a || b ? '<p class="mut">Elige el otro celular.</p>' : '');
+    return;
+  }
+  const pa = puntos(a), pb = puntos(b), na = `${a.marca} ${a.modelo}`, nb = `${b.marca} ${b.modelo}`;
+  const lim = (x, m = 1) => Math.max(-m, Math.min(m, x));
+  // cuánto pesa cada cosa en el veredicto (el procesador y la cámara son lo que más se nota)
+  const cats = [
+    ['pot', 0.30, () => lim(Math.log2(pa.pot / pb.pot)), () => pa.pot && pb.pot],
+    ['cam', 0.25, () => lim((pa.cam - pb.cam) / 3), () => pa.cam && pb.cam],
+    ['pan', 0.15, () => lim((pa.pan - pb.pan) / 40), () => pa.pan && pb.pan],
+    ['bat', 0.12, () => lim((pa.bat - pb.bat) / 2000 + (pa.carga && pb.carga ? (pa.carga - pb.carga) / 80 : 0)), () => pa.bat && pb.bat],
+    ['ram', 0.08, () => lim((pa.ram - pb.ram) / 8), () => true],
+    ['alm', 0.04, () => lim(Math.log2(pa.alm / pb.alm) / 2), () => true],
+    ['ext', 0.06, () => lim((pa.g5 - pb.g5) * 0.5 + (pa.inal - pb.inal) * 0.3 + (pa.ip - pb.ip) * 0.15), () => pa.ficha && pb.ficha]];
+  let tot = 0, peso = 0;
+  cats.forEach(([, w, f, ok]) => { if (ok()) { tot += w * f(); peso += w; } });
+  const nota = peso ? tot / peso : 0;
+  // quién gana en cada cosa, con el porqué
+  const quien = (x, y) => x > y ? na : nb;
+  const tipoPan = (p, o) => `${p.amoled ? 'AMOLED' : 'LCD'}${p.res !== o.res ? ' ' + ['HD+', '', 'FHD+', '', '1.5K'][p.res / 2.5] : ''}${p.hz ? ' ' + p.hz + ' Hz' : ''}`.replace(/\s+/g, ' ');
+  const pts = [];
+  if (pa.pot && pb.pot && Math.max(pa.pot, pb.pot) / Math.min(pa.pot, pb.pot) >= 1.1) { const g = pa.pot > pb.pot ? a : b; pts.push(`<b>Más potente:</b> ${esc(quien(pa.pot, pb.pot))} (${esc(((fichaDe(g) || {}).procesador || '').split(' (')[0])})`); }
+  if (pa.cam && pb.cam && Math.abs(pa.cam - pb.cam) >= 0.4) { const g = pa.cam > pb.cam ? a : b; pts.push(`<b>Mejor cámara:</b> ${esc(quien(pa.cam, pb.cam))} (${esc((fichaDe(g) || {}).camPor || '')})`); }
+  if (pa.pan && pb.pan && Math.abs(pa.pan - pb.pan) >= 5) pts.push(`<b>Mejor pantalla:</b> ${esc(quien(pa.pan, pb.pan))} (${tipoPan(pa.pan > pb.pan ? pa : pb, pa.pan > pb.pan ? pb : pa)} vs ${tipoPan(pa.pan > pb.pan ? pb : pa, pa.pan > pb.pan ? pa : pb)})`);
+  if (pa.bat && pb.bat && Math.abs(pa.bat - pb.bat) >= 300) pts.push(`<b>Más batería:</b> ${esc(quien(pa.bat, pb.bat))} (${Math.max(pa.bat, pb.bat)} vs ${Math.min(pa.bat, pb.bat)} mAh)`);
+  if (pa.carga && pb.carga && Math.abs(pa.carga - pb.carga) >= 10) pts.push(`<b>Carga más rápida:</b> ${esc(quien(pa.carga, pb.carga))} (${Math.max(pa.carga, pb.carga)} vs ${Math.min(pa.carga, pb.carga)} W)`);
+  if (pa.ram !== pb.ram) pts.push(`<b>Más RAM:</b> ${esc(quien(pa.ram, pb.ram))} (${Math.max(pa.ram, pb.ram)} vs ${Math.min(pa.ram, pb.ram)} GB)`);
+  if (pa.alm !== pb.alm) pts.push(`<b>Más memoria:</b> ${esc(quien(pa.alm, pb.alm))} (${Math.max(pa.alm, pb.alm)} vs ${Math.min(pa.alm, pb.alm)} GB)`);
+  if (pa.ficha && pb.ficha && pa.inal !== pb.inal) pts.push(`<b>Carga inalámbrica:</b> solo ${esc(quien(pa.inal, pb.inal))}`);
+  if (pa.ficha && pb.ficha && pa.ip !== pb.ip) pts.push(`<b>Más resistente al agua:</b> ${esc(quien(pa.ip, pb.ip))}`);
+  if (pa.g5 !== pb.g5) pts.push(`<b>5G:</b> solo ${esc(quien(pa.g5, pb.g5))}`);
+  const dif = Math.abs(a.precio - b.precio), barato = a.precio <= b.precio ? [na, a] : [nb, b];
+  const porPrecio = dif < 1 ? 'Cuestan lo mismo.' : `<b>${esc(barato[0])}</b> es ${usd(dif)} más barato (${usd(barato[1].precio)} en ${esc(barato[1].tienda)}).`;
+  const sinFicha = [a, b].filter(q => !fichaDe(q)).map(q => `${q.marca} ${q.modelo}`);
+  let general;
+  if (sinFicha.length) general = `Falta la ficha de ${esc(sinFicha.join(' y '))}, así que solo comparo RAM y memoria.`;
+  else if (Math.abs(nota) < 0.05) general = 'Están parejos: cada uno gana en cosas distintas.' + (dif >= 1 ? ` Por precio conviene el <b>${esc(barato[0])}</b>.` : ' Decide lo que más use el cliente.');
+  else {
+    const gana = nota > 0 ? [na, a] : [nb, b], pierde = nota > 0 ? [nb, b] : [na, a], claro = Math.abs(nota) >= 0.25 ? 'claramente mejor' : 'un poco mejor';
+    general = `<b>${esc(gana[0])}</b> es ${claro}.`;
+    if (dif >= 1) general += gana[1].precio < pierde[1].precio ? ' Y además es más barato.' : ` Cuesta ${usd(dif)} más.`;
+    if (Math.abs(nota) < 0.15 && pierde[1].precio < gana[1].precio - 20) general += ` Si el cliente quiere ahorrar, el ${esc(pierde[0])} casi le da lo mismo.`;
+  }
+  $('cVer').innerHTML = `<div><span>En general</span>${general}</div><div><span>Precio</span>${porPrecio}</div>${pts.length ? `<div><span>Quién gana en qué</span>${pts.join('<br>')}</div>` : ''}`;
+  const fa = fichaDe(a) || {}, fb = fichaDe(b) || {};
+  const filas = [['Precio', usd(a.precio) + ' · ' + a.tienda, usd(b.precio) + ' · ' + b.tienda], ['RAM', pa.ram + ' GB', pb.ram + ' GB'], ['Memoria', a.alm + ' GB', b.alm + ' GB'], ['Nota de cámara', pa.cam ? pa.cam + ' / 10' : '—', pb.cam ? pb.cam + ' / 10' : '—']]
+    .concat(CAMPOS_FICHA.filter(([k]) => !['ram','memoria'].includes(k) && (fa[k] || fb[k])).map(([k, l]) => [l, fa[k] || '—', fb[k] || '—']));
+  $('cTabla').innerHTML = `<table><thead><tr><th></th><th>${esc(na)}</th><th>${esc(nb)}</th></tr></thead>${filas.map(([l, x, y]) => `<tr><th>${l}</th><td>${esc(x)}</td><td>${esc(y)}</td></tr>`).join('')}</table>`;
+}
+['cA','cB'].forEach(id => { $(id).addEventListener('input', pintarComparar); $(id).addEventListener('change', pintarComparar); });
+$('cVer').addEventListener('click', e => { const o = e.target.closest('.cOp'); if (!o) return; $(o.dataset.in).value = o.dataset.v; pintarComparar(); });
+
+// crear ficha desde foto de la caja o etiqueta (opción escondida en ⋯)
+$('fMas').addEventListener('click', () => { const m = $('fMenu'); m.hidden = !m.hidden; $('fMas').setAttribute('aria-expanded', !m.hidden); });
+$('fFotoBtn').addEventListener('click', () => { $('fMenu').hidden = true; $('fFoto').click(); });
+$('fFoto').addEventListener('change', async e => {
+  const files = [...e.target.files]; e.target.value = '';
+  if (!files.length) return;
+  if (!sample || !db) { $('fOk').textContent = 'Leer fotos no está disponible aquí.'; return; }
+  $('fOk').textContent = 'Leyendo la ficha…';
+  const prompt = `Estas fotos son de la caja, etiqueta o ficha técnica de un celular. Devuelve SOLO un objeto JSON con lo que se lea en las fotos (no inventes; si un dato no aparece, usa null):
+{"marca": string, "modelo": nombre comercial corto sin marca (ej. "X8d", "Spark 50 5G"), "pantalla": "tamaño, tipo, Hz", "curva": "Sí, curva" o "No, plana" o null, "procesador": string, "ramReal": número de GB de RAM física (sin la RAM virtual/extendida), "memoria": "128 GB" etc, "camara": string, "bateria": "mAh y W", "red": "4G" o "5G", "resistencia": string}`;
+  try {
+    const r = await sample.json(prompt, {images: files, modelTier: 'default'});
+    if (!r || !r.marca || !r.modelo) { $('fOk').textContent = 'No pude leer la marca y el modelo. Prueba con una foto más clara.'; return; }
+    const f = {marca: String(r.marca).trim(), modelo: String(r.modelo).trim()};
+    f.nombre = `${f.marca} ${f.modelo}`;
+    ['pantalla','curva','procesador','memoria','camara','bateria','red','resistencia'].forEach(k => { if (r[k]) f[k] = String(r[k]); });
+    if (+r.ramReal > 0) { f.ramReal = [+r.ramReal]; f.ram = `${+r.ramReal} GB`; }
+    // ubicar el equipo en las listas de precios
+    const k = canon(f.marca, f.modelo), donde = Object.values(st.tiendas).filter(t => t.equipos.some(q => canon(q.marca, q.modelo) === k)).map(t => t.nombre);
+    const ya = st.fichas[k] ? ' Ya tenía ficha: se reemplaza.' : '';
+    const si = await ask(`Leí la ficha de ${f.nombre}. ${donde.length ? 'Se conecta con ' + donde.join(' y ') + '.' : 'No está en tus listas de precios todavía; queda guardada para cuando lo subas.'}${ya} ¿La guardo?`);
+    if (!si) { $('fOk').textContent = ''; return; }
+    const id = (st.fichas[k] && st.fichas[k]._id) || k.replace(/[^a-z0-9]+/g, '-');   // si ya existía, se reemplaza el mismo documento
+    await db.doc('fichas/' + id).set(f);
+    st.fichas[k] = {...f, _id: id}; $('fBuscar').value = f.modelo; pintarFichas(); calcular(); pintarListaComparar();
+    $('fOk').textContent = `Ficha de ${f.nombre} guardada.`;
+  } catch (err) { $('fOk').textContent = err && err.code === 'rate_limited' ? 'Demasiadas lecturas seguidas. Espera un momento.' : 'No se pudo leer la foto.'; }
+});
+
+// ---------- Lista de precios ----------
+const nombreTienda = id => id === 'novicompu' ? 'Novicompu / Ganacell' : st.tiendas[id].nombre;
+function pintarLista(){
+  const ids = Object.keys(st.tiendas).sort(), sel = $('lpTienda'), actual = sel.value;
+  sel.innerHTML = ids.map(id => `<option value="${esc(id)}">${esc(nombreTienda(id))}</option>`).join('');
+  sel.value = ids.includes(actual) ? actual : (ids[0] || '');
+  const t = st.tiendas[sel.value]; if (!t) { $('lpT').innerHTML = ''; return; }
+  const txt = $('lpBuscar').value.trim().toLowerCase(), ram = +$('lpRam').value || 0, alm = +$('lpAlm').value || 0;
+  const eq = t.equipos.filter(q => (!txt || `${q.marca} ${q.modelo}`.toLowerCase().includes(txt)) && (!ram || ramReal(q) === ram) && (!alm || q.alm === alm))
+    .sort((a,b) => riesgo(a) - riesgo(b) || a.marca.localeCompare(b.marca) || a.precio - b.precio);
+  $('lpN').textContent = `${eq.length} equipos · precios del ${new Date(t.actualizado).toLocaleDateString('es-EC')}`;
+  st.lpVistos = eq;
+  $('lpT').innerHTML = `<table>${eq.map((q, i) => `<tr data-lp="${i}"${st.admin ? ' style="cursor:pointer"' : ''}><td>${esc(q.marca)} ${esc(q.modelo)}</td><td class="g">${ramReal(q)}+${q.alm}</td><td>${usd(q.precio)}</td></tr>`).join('')}</table>`;
+}
+
+function pintarTiendas(){
+  pintarLista();
+  pintarListaComparar();
+  llenarMarcas();
+  const ids = Object.keys(st.tiendas).sort();
+  if (!st.tiendas[st.actual]) st.actual = ids[0] || null;
+  $('tienda').innerHTML = ids.map(id => `<option value="${esc(id)}">${esc(st.tiendas[id].nombre)}</option>`).join('');
+  if (st.actual) $('tienda').value = st.actual;
+  const t = st.tiendas[st.actual];
+  $('info').textContent = t ? `${t.equipos.length} equipos · precios del ${new Date(t.actualizado).toLocaleDateString('es-EC')}` : '';
+  msg(ids.length ? `${PUNTOS[st.punto]} · ${ids.length === 1 ? 'Tienda' : 'Comparando ' + ids.length + ' tiendas'}: ${ids.map(i => st.tiendas[i].nombre).join(', ')}` : 'Aún no hay tiendas. Ábrelas en "Tiendas y precios" abajo.');
+  calcular();
+}
+
+// agregar o cambiar precios pegando una lista (una línea por equipo: Marca Modelo RAM+ALM precio)
+const LINEA = /^\s*([A-Za-zÁÉÍÓÚáéíóú]+)\s+(.+?)\s+(\d{1,2})\s*(?:GB)?\s*\+\s*(\d{2,4})\s*(?:GB)?\s*[-:·]?\s*\$?\s*(\d+(?:[.,]\d{1,2})?)\s*$/i;
+function leerLista(txt){
+  return txt.split(/\n|;/).map(l => l.match(LINEA)).filter(Boolean)
+    .map(m => ({marca: m[1][0].toUpperCase() + m[1].slice(1).toLowerCase(), modelo: m[2].trim(), ram: +m[3], alm: +m[4], precio: +m[5].replace(',', '.')}))
+    .map(q => ({...q, marca: /^(zte|env)$/i.test(q.marca) ? q.marca.toUpperCase() : q.marca}));
+}
+async function pegarPrecios(){
+  const t = st.tiendas[st.actual];
+  if (!t) { info('Primero crea o elige una tienda.'); return; }
+  const txt = await ask(`Pega o escribe los precios de ${t.nombre}, uno por línea. Ejemplo:\nXiaomi Note 15 8+256 279\nTecno Spark 50 12+256 256`, 'multi');
+  if (!txt) return;
+  const ok = leerLista(txt);
+  if (!ok.length) { info('No entendí ninguna línea. Usa el formato: Marca Modelo RAM+memoria precio.'); return; }
+  const clave = q => [canon(q.marca, q.modelo), q.ram, q.alm].join('|');
+  const lista = new Map(t.equipos.map(q => [clave(q), q]));
+  let nuevos = 0, cambian = 0;
+  ok.forEach(q => { const k = clave(q), v = lista.get(k); if (!v) nuevos++; else if (v.precio !== q.precio) cambian++; lista.set(k, q); });
+  const si = await ask(`Entendí ${ok.length} equipos: ${nuevos} nuevos y ${cambian} con precio cambiado. ¿Los guardo en ${t.nombre}? No se borra nada.`);
+  if (!si) return;
+  try { await guardarTienda(st.actual, t.nombre, [...lista.values()]); info(`${t.nombre}: precios guardados.`); }
+  catch { info('No se pudo guardar. Revisa que hayas entrado con tu cuenta.'); }
+}
+
+async function guardarTienda(id, nombre, equipos){
+  const doc = {nombre, equipos, actualizado: Date.now(), ...(st.todas[id] && st.todas[id].punto ? {punto: st.todas[id].punto} : st.todas[id] || id === 'advance' ? {} : {punto: st.punto})};   // una tienda nueva queda en el punto donde la creaste
+  await db.doc('tiendas/' + id).set(doc);   // set reemplaza todo: no quedan precios viejos
+  st.todas[id] = doc; st.actual = id;
+  aplicarPunto();
+}
+
+// ---------- Eventos ----------
+document.querySelectorAll('.chips').forEach(g => g.addEventListener('click', ev => {
+  const b = ev.target.closest('button'); if (!b) return;
+  const k = g.dataset.k, v = b.dataset.v;
+  if (k === 'uso') { st.uso.has(v) ? st.uso.delete(v) : st.uso.add(v); st.giro++; }
+  else st[k] = (st[k] === v && k !== 'plazo') ? null : v;
+  g.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', k === 'uso' ? st.uso.has(x.dataset.v) : x.dataset.v === st[k]));
+  if (k === 'uso') { const r = requisito(); $('req').textContent = (r.ram || r.alm ? `Busca equipos con ${r.ram ? r.ram + ' GB de RAM o más y ' : ''}${r.alm} GB de almacenamiento o más. ` : '') + (st.uso.has('economico') ? (st.uso.size === 1 ? `Equipos de hasta $${ECON}, del más barato al más caro.` : 'Ordenados del más barato al más caro.') : ''); }
+  calcular();
+}));
+document.querySelector('[data-k=plazo] [data-v="6"]').setAttribute('aria-pressed', true);
+$('entrada').addEventListener('input', calcular);
+['eq','precio','cuota','entrada'].forEach(id => $(id).addEventListener('input', avisoCotizacion));
+$('marca').addEventListener('change', avisoCotizacion);
+document.querySelectorAll('#tab-cotizar .chips').forEach(g => g.addEventListener('click', avisoCotizacion));
+$('precio').addEventListener('input', calcular);
+$('cuota').addEventListener('input', calcular);
+// ---------- Mensaje de cotización ----------
+// ---------- Cotización real ----------
+const SEMANAS = {3: 13, 6: 26, 9: 39};
+const MESES = ['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
+const DIAS = ['domingo','lunes','martes','miércoles','jueves','viernes','sábado'];
+const fLarga = d => `${d.getDate()} de ${MESES[d.getMonth()]}`;
+const fCorta = d => `${d.getDate()} ${MESES[d.getMonth()].slice(0, 3)}`;
+const masDias = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+const hoyISO = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+// días de cobro: el 15 y el último día de cada mes
+function quincenas(desde, hasta, mensual){   // días de cobro: el 15 y el último día del mes (o solo el último, si cobra mensual)
+  const out = []; let y = desde.getFullYear(), m = desde.getMonth();
+  while (true) {
+    for (const dia of mensual ? [new Date(y, m + 1, 0).getDate()] : [15, new Date(y, m + 1, 0).getDate()]) { const p = new Date(y, m, dia); if (p > hasta) return out; if (p > desde) out.push(p); }
+    if (++m === 12) { m = 0; y++; }
+  }
+}
+// calendario real: la primera cuota cae a los 7 días y después cada semana
+function calendario(fecha, semanas, mensual){
+  const cuotas = Array.from({length: semanas}, (_, i) => masDias(fecha, 7 * (i + 1)));
+  const qs = quincenas(fecha, masDias(cuotas[cuotas.length - 1], 40), mensual);
+  const antes = cuotas.filter(d => d < qs[0]);
+  const tramos = [];
+  for (let i = 0; i < qs.length - 1; i++) { const n = cuotas.filter(d => d >= qs[i] && d < qs[i + 1]).length; if (n) tramos.push({dia: qs[i], n}); }
+  const veces = {}; tramos.forEach(t => veces[t.n] = (veces[t.n] || 0) + 1);
+  const normal = +Object.keys(veces).sort((a, b) => veces[b] - veces[a])[0] || 0;
+  return {cuotas, antes, cobro: qs[0], normal, tramos, raras: tramos.filter(t => t.n > normal)};
+}
+function textoLetras(){
+  const v = id => parseFloat($(id).value) || 0, modelo = $('mModelo').value.trim(), ent = v('mEnt'), nueva = v('mNueva');
+  const planes = [['3', v('m3')], ['6', v('m6')], ['9', v('m9')]].filter(([, c]) => c > 0);
+  if (!planes.length) return '';
+  const mas = nueva > ent && ent > 0 ? nueva - ent : 0;   // solo si da más que la mínima
+  const conNueva = planes.map(([pl, c]) => [pl, c, mas ? Math.max(0, c - mas * st.f['k' + pl] / 100) : c]);
+  let t = modelo ? `📱 ${modelo}\n` : '';
+  if (mas) {
+    t += `💵 Con ${usd(nueva)} de entrada:\n📆 Cuotas semanales:\n` + conNueva.map(([pl, c, n]) => `• ${pl} meses: ${usd(n)} (antes ${usd(c)})`).join('\n');
+    const [pl, c, n] = conNueva.find(x => x[0] === '6') || conNueva[0];
+    const total = (c - n) * SEMANAS[pl] - mas;
+    t += `\n📉 A ${pl} meses te baja ${usd(c - n)} por semana` + (total > 0.5 ? ` (unos ${usd(total)} menos en total)` : '');
+  } else {
+    const mesTxt = c => $('mMes').checked ? `\n   (${usd(c * 52 / 12)} al mes)` : '';   // mensual = semanal × 52 ÷ 12, como lo cobra PayJoy
+    t += `Tu cotización quedó así 👇\n\n${ent ? '💵 Entrada mínima: ' + usd(ent) + '\n' : ''}📆 Cuotas semanales:\n` + conNueva.map(([pl, , n]) => `• ${pl} meses: ${usd(n)}` + mesTxt(n)).join('\n');
+    if (!$('mCal').checked) {   // ejemplo concreto: cuánto baja la del medio con $20 más de entrada
+      const [plE, cE] = conNueva.find(x => x[0] === '6') || conNueva[0];
+      t += `\n\n💡 Mientras más entrada pongas, más baja te queda la cuota y menos pagas en total.\nPor ejemplo, con $20 más de entrada, la de ${plE} meses te baja a unos ${usd(cE - 20 * st.f['k' + plE] / 100)}.`;
+    }
+  }
+  if ($('mCal').checked && $('mFecha').value) {   // en líneas cortas: qué paga y cuándo
+    const [y, m, d] = $('mFecha').value.split('-').map(Number), fecha = new Date(y, m - 1, d);
+    const [pl, , cu] = conNueva.find(x => x[0] === $('mPlazo').value) || conNueva.find(x => x[0] === '6') || conNueva[0];
+    const mensual = $('mCobro').value === 'm', cada = mensual ? 'cada mes' : 'cada quincena';
+    const cal = calendario(fecha, SEMANAS[pl], mensual), N = cal.antes.length, base = mas ? nueva : ent;
+    const esHoy = $('mFecha').value === hoyISO(), cuotas = n => n === 1 ? '1 cuota' : n + ' cuotas';
+    t += `\n\n📅 Para pagar ${cada} (${pl} meses):\n`;
+    t += `• ${esHoy ? 'Hoy' : 'El'} ${fCorta(fecha)}: entrada de ${usd(base)}\n`;
+    if (N) t += `• Adelantas ${cuotas(N)} de ${usd(cu)}\n`;
+    cal.tramos.slice(0, 2).forEach(q => { t += `• ${fCorta(q.dia)}: ${cuotas(q.n)} de ${usd(cu)}\n`; });
+    t += `• Y así: ${cuotas(cal.normal)} de ${usd(cu)} ${cada}`;
+    cal.raras.filter(q => !cal.tramos.slice(0, 2).includes(q)).slice(0, 2).forEach(q => { t += `\n• Ojo, ${fCorta(q.dia)}: ${cuotas(q.n)} de ${usd(cu)}`; });
+    // mejor fecha para sacarlo: hasta 7 días antes de cobrar, así la primera cuota cae después del cobro y no adelanta nada
+    if (N) t += `\n💡 Si lo sacas entre el ${fCorta(masDias(cal.cobro, -7))} y el ${fCorta(masDias(cal.cobro, -1))}, no tienes que adelantar cuotas.`;
+  }
+  t += mas ? '\n\n⚠️ Valores aproximados según tu cotización; pueden variar por centavos.' : '\n\n✅ Valores de tu cotización realizada.';
+  return t + '\n\nTú escoges el plan que más te acomode 😊';
+}
+function pintarLetras(){ $('mCalBox').hidden = !$('mCal').checked; $('mTxt').textContent = textoLetras() || 'Aquí aparece el mensaje.'; }
+['mModelo','mEnt','m3','m6','m9','mNueva','mFecha'].forEach(id => $(id).addEventListener('input', pintarLetras));
+['mMes','mCal','mPlazo','mFecha','mCobro'].forEach(id => $(id).addEventListener('change', () => {
+  if (id === 'mCal') { try { localStorage.setItem('filtro.cal', $('mCal').checked ? '1' : ''); } catch {} if ($('mCal').checked && !$('mFecha').value) $('mFecha').value = hoyISO(); }
+  pintarLetras();
+}));
+try { $('mCal').checked = localStorage.getItem('filtro.cal') === '1'; $('mCobro').value = localStorage.getItem('filtro.cobro') || 'q'; } catch {}
+$('mCobro').addEventListener('change', () => { try { localStorage.setItem('filtro.cobro', $('mCobro').value); } catch {} });
+$('mFecha').value = hoyISO();
+pintarLetras();
+
+$('mCopiar').addEventListener('click', async () => {
+  const t = textoLetras(); if (!t) return;
+  try { await navigator.clipboard.writeText(t); $('mOk').textContent = 'Copiado. Pégalo en el chat del cliente.'; } catch { await ask(t); }
+  await aviso(AVISO);
+});
+$('msgFoto').addEventListener('click', () => $('msgFile').click());
+async function leerCapturas(e, destino){
+  const files = [...e.target.files]; e.target.value = '';
+  if (!files.length) return;
+  const ok = $(destino.p + 'Ok');
+  ok.textContent = 'Leyendo capturas… (la primera vez tarda un poco más)';
+  try {
+    const r = await ocrPayjoy(files);
+    const set = (id, x) => { if (x !== null && x !== undefined && x !== '') $(id).value = x; };
+    const p = destino.p;
+    set(p + 'Modelo', r && r.modelo); set(p + 'Ent', r && r.entradaMinima); set(p + '3', r && r.c3); set(p + '6', r && r.c6); set(p + '9', r && r.c9);
+    destino.pintar();
+    const n = ['entradaMinima','c3','c6','c9'].filter(k => r[k] != null).length;
+    $(p + 'Ok').textContent = n ? 'Listo. Revisa que los números coincidan con la captura antes de copiar.' : 'No encontré los valores. Usa capturas de pantalla (no fotos) o escríbelos.';
+  } catch (err) { $(destino.p + 'Ok').textContent = 'No se pudieron leer las capturas. Revisa tu conexión o escribe los valores.'; }
+}
+$('msgFile').addEventListener('change', e => leerCapturas(e, {p: 'm', pintar: () => pintarLetras()}));
+
+document.querySelector('.tabs').addEventListener('click', ev => {
+  const b = ev.target.closest('[data-tab]'); if (!b) return;
+  document.querySelectorAll('.tabs [data-tab]').forEach(x => x.setAttribute('aria-selected', x === b));
+  ['cotizar','precios','mensaje','fichas','comparar','ajustes'].forEach(t => { $('tab-' + t).hidden = t !== b.dataset.tab; });
+  if (b.dataset.tab === 'mensaje' && !$('mFecha').value) { $('mFecha').value = hoyISO(); pintarLetras(); }
+  window.scrollTo(0, 0);
+});
+['lpTienda','lpRam','lpAlm'].forEach(id => $(id).addEventListener('change', pintarLista));
+$('lpBuscar').addEventListener('input', pintarLista);
+$('fBuscar').addEventListener('input', pintarFichas);
+$('marca').addEventListener('change', () => { st.giro++; calcular(); });
+$('precio').addEventListener('change', () => { st.giro++; calcular(); });
+$('eq').addEventListener('input', calcular);
+$('elegido').addEventListener('click', ev => { const o = ev.target.closest('.cOp'); if (!o) return; $('eq').value = o.dataset.v; calcular(); });
+$('tienda').addEventListener('change', e => { st.actual = e.target.value; pintarTiendas(); });
+const info = t => { $('info').textContent = t; };
+$('btnFoto').addEventListener('click', pegarPrecios);
+document.addEventListener('click', async ev => {
+  const b = ev.target.closest('[data-cp]'); if (!b) return;
+  const q = st.vistos[+b.dataset.i]; if (!q) return;
+  const t = b.dataset.cp === 'wa' ? textoWhatsApp(q) : textoRedes(q);
+  try { await navigator.clipboard.writeText(t); $('copiado').textContent = `Copiado: ${q.marca} ${q.modelo} (${b.dataset.cp === 'wa' ? 'WhatsApp' : 'redes'}).`; }
+  catch { await ask(t); }
+  if (b.dataset.cp === 'wa') await aviso(AVISO);                                   // si no deja copiar, se muestra el texto para copiarlo a mano
+});
+$('lpT').addEventListener('click', async ev => {
+  const tr = ev.target.closest('[data-lp]'); if (!tr || !st.admin) return;
+  const q = st.lpVistos[+tr.dataset.lp], id = $('lpTienda').value, t = st.tiendas[id]; if (!q || !t) return;
+  const v = await ask(`${q.marca} ${q.modelo} ${ramReal(q)}+${q.alm} en ${t.nombre}: precio actual ${usd(q.precio)}. Escribe el nuevo precio (0 para quitarlo de la lista).`, true);
+  if (v === null || v === '') return;
+  const n = +String(v).replace(',', '.').replace('$', '');
+  if (!Number.isFinite(n) || n < 0) return;
+  const equipos = n === 0 ? t.equipos.filter(x => x !== q) : t.equipos.map(x => x === q ? {...x, precio: n} : x);
+  try { await guardarTienda(id, t.nombre, equipos); $('lpTienda').value = id; pintarLista(); } catch { await ask('No se pudo guardar. Revisa que hayas entrado con tu cuenta.'); }
+});
+$('btnBorrar').addEventListener('click', async () => {
+  const t = st.tiendas[st.actual]; if (!db || !t) return;
+  const si = await ask(`¿Borrar los ${t.equipos.length} precios de ${t.nombre}? La tienda quedará con 0 equipos hasta que subas fotos nuevas.`);
+  if (si) { await guardarTienda(st.actual, t.nombre, []); info(`${t.nombre}: 0 equipos. Ya puedes subir las fotos nuevas.`); }
+});
+$('btnNueva').addEventListener('click', async () => {
+  if (!db) return;
+  const nombre = await ask('Nombre de la tienda:', true);
+  if (!nombre) return;
+  const id = slug(nombre);
+  if (st.tiendas[id]) { st.actual = id; pintarTiendas(); return; }
+  await guardarTienda(id, nombre, []);
+  info('Tienda creada. Ahora toca "Subir fotos de precios" y elige las fotos (puedes marcar varias).');
+});
+$('btnAjustes').addEventListener('click', async () => {
+  const f = Object.fromEntries(CAMPOS.map(c => [c, +$(campo(c)).value]));
+  if (Object.values(f).some(v => !Number.isFinite(v)) || !(f.e > 0)) return;
+  st.f = f; st.fPunto[st.punto] = {...f}; calcular();
+  if (db) await db.doc(docFactores()).set(f);
+});
+const pintarAjustes = () => CAMPOS.forEach(c => { $(campo(c)).value = st.f[c]; });
+pintarAjustes();
+
+// ---------- Respaldo ----------
+// copia de precios y fichas guardada dentro de la página: la usa quien abre el enlace sin iniciar sesión (no puede leer la base)
+function usarRespaldo(){
+  let r; try { r = JSON.parse($('respaldo').textContent); } catch { return false; }
+  if (!r || !r.tiendas) return false;
+  (r.fichas || []).forEach(f => { st.fichas[claveFicha(f.marca, f.modelo)] = f; });
+  pintarFichas();
+  Object.assign(st.todas, r.tiendas);
+  if (r.factores) Object.entries(r.factores).forEach(([k, v]) => { st.fPunto[k] = {...DEF, ...v}; });
+  aplicarPunto();
+  return true;
+}
+
+try { const p = localStorage.getItem('filtro.punto'); if (PUNTOS[p]) st.punto = p; } catch {}
+$('punto').value = st.punto;
+$('punto').addEventListener('change', () => { st.punto = $('punto').value; try { localStorage.setItem('filtro.punto', st.punto); } catch {} aplicarPunto(); });
+
+// ---------- Lectura de capturas (OCR en el mismo celular, sin IA) ----------
+let ocrListo = null;
+function cargarOcr(){
+  if (!ocrListo) ocrListo = new Promise((ok, mal) => {
+    const s = document.createElement('script');
+    s.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';
+    s.onload = () => Tesseract.createWorker('spa').then(ok, mal);
+    s.onerror = mal; document.head.appendChild(s);
+  }).catch(e => { ocrListo = null; throw e; });
+  return ocrListo;
+}
+const numero = s => {
+  s = String(s).replace(/[^\d.,]/g, '');
+  if (/,\d{1,2}$/.test(s)) s = s.replace(/\./g, '').replace(',', '.'); else s = s.replace(/,/g, '');
+  const n = parseFloat(s); return Number.isFinite(n) ? n : null;
+};
+// entiende las pantallas de PayJoy: "Términos de pago" (3/6/9 meses Semanal $X) y la de precio (Mínimo $X, A pagar en N meses)
+function leerPayjoy(texto){
+  const L = texto.split('\n').map(x => x.trim()).filter(Boolean);
+  const r = {modelo: null, entradaMinima: null, c3: null, c6: null, c9: null, alt: {}};
+  L.forEach((l, i) => {
+    let m = l.match(/\b([369])\s*mes(?:es)?\b.*?Semanal\s*\$?\s*([\d.,]+)/i);
+    if (m) r['c' + m[1]] = numero(m[2]);
+    m = l.match(/M[ií1l]nimo\s*\$?\s*([\d.,]+)/i);
+    if (m && r.entradaMinima == null) r.entradaMinima = numero(m[1]);
+    m = l.match(/pagar en\s*([369])\s*mes/i);                        // pantalla de precio: solo el plazo elegido; vale menos que "Términos de pago"
+    if (m) for (const s of L.slice(i, i + 3)) { const x = s.match(/Semanal\s*\$?\s*([\d.,]+)/i); if (x) { r.alt['c' + m[1]] = numero(x[1]); break; } }
+  });
+  const ip = L.findIndex(l => /^Precio\b/i.test(l));
+  if (ip > 0) {
+    let k = ip - 1;
+    if (k > 0 && !/[a-z]/.test(L[k])) k--;                          // salta la línea en mayúsculas (MOTOROLA MOTO G77)
+    if (!/t[ée]rminos|pago|^\$|^\d/i.test(L[k]) && L[k].length > 2) r.modelo = L[k];
+  }
+  return r;
+}
+async function ocrPayjoy(files){
+  const w = await cargarOcr(), r = {modelo: null, entradaMinima: null, c3: null, c6: null, c9: null}, alt = {};
+  for (const f of files) {
+    const {data} = await w.recognize(f);
+    const x = leerPayjoy(data.text || '');
+    Object.keys(r).forEach(k => { if (r[k] == null && x[k] != null) r[k] = x[k]; });
+    Object.assign(alt, x.alt);
+  }
+  Object.keys(alt).forEach(k => { if (r[k] == null) r[k] = alt[k]; });
+  return r;
+}
+
+// ---------- Base de datos (Supabase) ----------
+const SB_URL = 'https://xlgoyqscpfokshnvhuqk.supabase.co', SB_KEY = 'sb_publishable_gNGOQObrGjX7BhmYWEpIWg_vvjiL462';
+let sb = null;
+function crearDb(c){
+  const fila = x => ({exists: !!x, id: x ? x.path.slice(x.path.indexOf('/') + 1) : null, data: () => x && x.data});
+  const ok = ({data, error}) => { if (error) throw error; return data; };
+  return {
+    doc: path => ({
+      get: async () => fila(ok(await c.from('docs').select('path,data').eq('path', path).maybeSingle())),
+      set: async d => { ok(await c.from('docs').upsert({path, data: d, actualizado: new Date().toISOString()})); }
+    }),
+    collection: col => ({ get: async () => ({docs: ok(await c.from('docs').select('path,data').eq('coleccion', col)).map(fila)}) }),
+    varios: async filas => { ok(await c.from('docs').upsert(filas.map(([path, data]) => ({path, data, actualizado: new Date().toISOString()})))); }
+  };
+}
+// la primera vez que entras, la base está vacía: se llena con la copia que trae la página
+async function sembrar(){
+  let r; try { r = JSON.parse($('respaldo').textContent); } catch { return; }
+  const filas = Object.entries(r.tiendas || {}).map(([id, t]) => ['tiendas/' + id, t])
+    .concat((r.fichas || []).map(f => ['fichas/' + claveFicha(f.marca, f.modelo).replace(/[^a-z0-9]+/g, '-'), f]));
+  await db.varios(filas);
+}
+function mostrarAdmin(){
+  const t = document.querySelector('.tabs [data-tab=ajustes]');
+  t.hidden = !st.admin;
+  if (!st.admin && t.getAttribute('aria-selected') === 'true') document.querySelector('.tabs [data-tab=cotizar]').click();
+  $('admBtn').textContent = st.admin ? 'Administrador · Salir' : 'Entrar';
+  $('admBox').hidden = true;
+  pintarLista();
+}
+async function revisarDueno(){
+  st.admin = false;
+  try { const {data: {session}} = await sb.auth.getSession(); if (session) { const {data, error} = await sb.rpc('es_dueno'); st.admin = !error && data === true; } } catch {}
+  mostrarAdmin();
+}
+async function cargar(){
+  const espera = setTimeout(() => msg('Los precios tardan en cargar. Revisa tu conexión.'), 10000);
+  try {
+    const [ts, aj, ajSM, fs] = await Promise.all([db.collection('tiendas').get(), db.doc('ajustes/factores').get(), db.doc('ajustes/factores-sanmarino').get(), db.collection('fichas').get()]);
+    clearTimeout(espera);
+    if (!ts.docs.length) {                                     // base vacía: se usa la copia de la página
+      usarRespaldo();
+      if (st.admin) { msg('Cargando tus precios a la base por primera vez…'); await sembrar(); return cargar(); }
+      return;
+    }
+    st.fichas = {};
+    fs.docs.forEach(d => { st.fichas[claveFicha(d.data().marca, d.data().modelo)] = {...d.data(), _id: d.id}; });
+    pintarFichas();
+    st.todas = {};
+    ts.docs.forEach(d => { st.todas[d.id] = d.data(); });
+    const leer = (doc, base) => { const f = {...base}; if (doc.exists) { const d = doc.data(); CAMPOS.forEach(c => { if (Number.isFinite(d[c])) f[c] = d[c]; }); } return f; };
+    st.fPunto.rotonda = leer(aj, DEF);
+    st.fPunto.sanmarino = ajSM.exists ? leer(ajSM, st.fPunto.rotonda) : null;
+    aplicarPunto();
+  } catch { clearTimeout(espera); if (!Object.keys(st.todas).length && !usarRespaldo()) msg('No se pudieron cargar los precios.'); }
+}
+$('admBtn').addEventListener('click', async () => {
+  if (st.admin) { await sb.auth.signOut(); st.admin = false; mostrarAdmin(); return; }
+  $('admBox').hidden = !$('admBox').hidden;
+  if (!$('admBox').hidden) $('admMail').focus();
+});
+async function entrar(crear){
+  const email = $('admMail').value.trim(), password = $('admPass').value;
+  if (!email || password.length < 6) { $('admOk').textContent = 'Escribe tu correo y una contraseña de al menos 6 caracteres.'; return; }
+  $('admOk').textContent = crear ? 'Creando cuenta…' : 'Entrando…';
+  const {data, error} = crear ? await sb.auth.signUp({email, password}) : await sb.auth.signInWithPassword({email, password});
+  if (error) { $('admOk').textContent = /invalid login/i.test(error.message) ? 'Correo o contraseña incorrectos.' : /signups? not allowed|disabled/i.test(error.message) ? 'Ya no se pueden crear cuentas nuevas.' : 'No se pudo: ' + error.message; return; }
+  if (crear && !data.session) { $('admOk').textContent = 'Cuenta creada. Revisa tu correo para confirmarla y luego toca Entrar.'; return; }
+  $('admPass').value = '';
+  await revisarDueno();
+  if (!st.admin) { $('admOk').textContent = 'Entraste, pero esta cuenta no puede editar precios.'; $('admBox').hidden = false; await sb.auth.signOut(); return; }
+  await cargar();
+}
+$('admEntrar').addEventListener('click', () => entrar(false));
+$('admCrear').addEventListener('click', () => entrar(true));
+$('admPass').addEventListener('keydown', e => { if (e.key === 'Enter') entrar(false); });
+
+(async () => {
+  $('fMas').hidden = true;                                  // crear fichas desde foto necesita IA: no está en esta versión
+  try { sb = window.supabase.createClient(SB_URL, SB_KEY); db = crearDb(sb); }
+  catch { if (!usarRespaldo()) msg('No se pudieron cargar los precios.'); return; }
+  await revisarDueno();
+  await cargar();
+})();
+}
+</script>
+</body>
+</html>
